@@ -25,16 +25,23 @@ Maven Wrapper đã có sẵn, nên không cần cài Maven global.
 
 ## Chạy local
 
-Khởi động MySQL và Kafka:
+Sao chép file biến môi trường mẫu (tùy chọn, điền `VNPAY_TMN_CODE` và `VNPAY_HASH_SECRET` nếu muốn `/health/ready` trả về `UP`):
 
 ```powershell
-docker compose up -d
+Copy-Item .env.example .env
 ```
 
-`docker-compose.yml` chỉ cung cấp infrastructure. Ứng dụng chạy từ máy host cần trỏ Kafka đến port `29092` (Compose hiện publish port này), đồng thời bật topic provisioning để tạo các topic bắt buộc trong môi trường local:
+### Cách A: Chạy trực tiếp trên Windows (MySQL & Kafka bằng Docker)
+
+1. Khởi động MySQL, Kafka và tạo các Kafka topic bắt buộc (`kafka-init`):
 
 ```powershell
-$env:KAFKA_BOOTSTRAP_SERVERS = "localhost:29092"
+docker compose up -d mysql kafka kafka-init
+```
+
+2. Chạy ứng dụng bằng Maven Wrapper (profile `local` mặc định kết nối MySQL `localhost:15405/paymentdb` và Kafka `localhost:29092`):
+
+```powershell
 $env:KAFKA_TOPIC_PROVISIONING_GUARD_ENABLED = "true"
 ./mvnw.cmd spring-boot:run
 ```
@@ -42,12 +49,39 @@ $env:KAFKA_TOPIC_PROVISIONING_GUARD_ENABLED = "true"
 Trên macOS/Linux:
 
 ```bash
-KAFKA_BOOTSTRAP_SERVERS=localhost:29092 \
-KAFKA_TOPIC_PROVISIONING_GUARD_ENABLED=true \
-./mvnw spring-boot:run
+KAFKA_TOPIC_PROVISIONING_GUARD_ENABLED=true ./mvnw spring-boot:run
 ```
 
-Local profile mặc định dùng MySQL `localhost:15405/paymentdb`, user `payment_user`, password `payment_password`. Flyway tự chạy migration khi app khởi động.
+Dừng infrastructure (giữ nguyên dữ liệu volume):
+
+```powershell
+docker compose stop
+```
+
+### Cách B: Chạy toàn bộ bằng Docker Compose
+
+Build image và khởi động `mysql`, `kafka`, `kafka-init` cùng `payment-wallet-service` (expose port `8086`):
+
+```powershell
+docker compose up -d --build
+```
+
+Xem log hoặc kiểm tra trạng thái:
+
+```powershell
+docker compose ps
+docker compose logs -f payment-wallet-service
+```
+
+Dừng riêng `payment-wallet-service` hoặc dừng toàn bộ stack (không dùng `-v` để giữ dữ liệu database):
+
+```powershell
+docker compose stop payment-wallet-service
+# hoặc dừng toàn bộ stack của service này:
+docker compose stop
+```
+
+> Lưu ý: `KAFKA_TOPIC_PROVISIONING_GUARD_ENABLED=true` chỉ kiểm tra sự tồn tại của 4 topic bắt buộc khi startup (`payment.events.v1`, `wallet.events.v1`, `shipment.events.v1`, `payment-wallet.outbox.dlq.v1`). Việc tạo topic do service `kafka-init` trong `docker-compose.yml` thực hiện. Flyway tự chạy migration khi app khởi động.
 
 ## Kiểm tra service
 

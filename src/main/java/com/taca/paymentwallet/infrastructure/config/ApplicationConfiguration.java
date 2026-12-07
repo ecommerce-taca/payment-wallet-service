@@ -341,6 +341,13 @@ public class ApplicationConfiguration {
     }
 
     @Bean
+    GetSellerPayoutsUseCase getSellerPayoutsUseCase(
+            SellerPayoutReadPort sellerPayoutReadPort
+    ) {
+        return new GetSellerPayoutsService(sellerPayoutReadPort);
+    }
+
+    @Bean
     GetSellerRevenueUseCase getSellerRevenueUseCase(
             SellerRevenueReadPort sellerRevenueReadPort
     ) {
