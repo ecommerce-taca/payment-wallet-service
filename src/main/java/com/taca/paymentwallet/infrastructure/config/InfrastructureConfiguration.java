@@ -336,6 +336,13 @@ public class InfrastructureConfiguration {
     }
 
     @Bean
+    SellerPayoutReadPort sellerPayoutReadPort(
+            PayoutJpaRepository payoutRepository
+    ) {
+        return new SellerPayoutReadAdapter(payoutRepository);
+    }
+
+    @Bean
     LedgerAccountLookupPort ledgerAccountLookupPort(
             LedgerAccountJpaRepository ledgerAccountRepository,
             PaymentAllocationJpaRepository allocationRepository,
