@@ -210,6 +210,19 @@ public class PaymentController {
                 "status", status), new ApiMeta(requestId.trim())));
     }
 
+    @PostMapping("/{paymentId}/cod/orders/{orderId}/void")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> voidCodOrder(
+            @PathVariable UUID paymentId, @PathVariable UUID orderId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-Request-ID") String requestId) {
+        requireHeaderValue(idempotencyKey, "Idempotency-Key");
+        requireHeaderValue(requestId, "X-Request-ID");
+        internalCallerPolicy.requireOrderCommerce();
+        String status = voidCodPaymentService.voidOrder(paymentId, orderId);
+        return ResponseEntity.ok(new ApiResponse<>(java.util.Map.of("payment_id", paymentId,
+                "order_id", orderId, "status", status), new ApiMeta(requestId.trim())));
+    }
+
     private UUID parsePaymentId(String value) {
         try {
             return UUID.fromString(value);

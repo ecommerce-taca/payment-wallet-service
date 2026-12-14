@@ -9,6 +9,7 @@ import com.taca.paymentwallet.domain.payment.InvalidPaymentStateException;
 import com.taca.paymentwallet.domain.payment.PaymentMethod;
 import com.taca.paymentwallet.domain.payment.PaymentStatus;
 import com.taca.paymentwallet.domain.valueobject.PaymentId;
+import com.taca.paymentwallet.domain.valueobject.OrderId;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -47,6 +48,28 @@ public class VoidCodPaymentService {
             outbox.saveAll(payment.domainEvents());
             payment.clearDomainEvents();
             return payment.status().name();
+        });
+    }
+
+    public String voidOrder(UUID id, UUID orderId) {
+        return tx.execute(() -> {
+            OrderId childId = new OrderId(orderId);
+            PaymentId paymentId = new PaymentId(id);
+            var payment = payments.findByIdForUpdate(paymentId)
+                    .orElseThrow(() -> new PaymentNotFoundException(paymentId));
+            if (payment.method() != PaymentMethod.COD)
+                throw new InvalidPaymentStateException(payment.status(), "void COD order");
+            var child = payment.orders().stream().filter(order -> order.orderId().equals(childId))
+                    .findFirst().orElseThrow(() -> new IllegalArgumentException("Order does not belong to payment"));
+            if (child.isCodPending()) {
+                payment.failCodOrder(childId, clock.now(), "ORDER_CANCELLED");
+                payments.save(payment);
+                outbox.saveAll(payment.domainEvents());
+                payment.clearDomainEvents();
+            } else if (!child.isCodFailed()) {
+                throw new InvalidPaymentStateException(payment.status(), "void captured COD order");
+            }
+            return "FAILED";
         });
     }
 }
