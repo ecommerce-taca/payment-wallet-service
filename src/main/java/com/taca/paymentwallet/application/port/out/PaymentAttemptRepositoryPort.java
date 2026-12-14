@@ -5,6 +5,7 @@ import com.taca.paymentwallet.domain.valueobject.PaymentId;
 
 import java.util.List;
 import java.util.Optional;
+import java.time.Instant;
 
 public interface PaymentAttemptRepositoryPort {
 
@@ -23,4 +24,12 @@ public interface PaymentAttemptRepositoryPort {
     boolean existsPendingByPaymentId(
             PaymentId paymentId
     );
+
+    default List<PaymentAttempt> findExpiredPending(String provider, Instant now) {
+        return List.of();
+    }
+
+    default List<PaymentAttempt> findByStatus(PaymentId paymentId, com.taca.paymentwallet.domain.payment.PaymentAttemptStatus status) {
+        return findByPaymentId(paymentId).stream().filter(attempt -> attempt.status() == status).toList();
+    }
 }

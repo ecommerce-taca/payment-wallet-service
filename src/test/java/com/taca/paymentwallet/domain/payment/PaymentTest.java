@@ -34,6 +34,33 @@ class PaymentTest {
     }
 
     @Test
+    void shouldEmitPerOrderCodResultsForMultiShopGroup() {
+        OrderId first = new OrderId(UUID.randomUUID());
+        OrderId second = new OrderId(UUID.randomUUID());
+        Payment payment = Payment.create(new PaymentId(UUID.randomUUID()),
+                new CheckoutGroupId(UUID.randomUUID()), new BuyerUserId(UUID.randomUUID()),
+                PaymentMethod.COD, Money.vnd(100_000), List.of(
+                        new PaymentOrder(first, new ShopId(UUID.randomUUID()), Money.vnd(60_000)),
+                        new PaymentOrder(second, new ShopId(UUID.randomUUID()), Money.vnd(40_000))), null);
+        payment.clearDomainEvents();
+        Instant now = Instant.parse("2026-12-14T00:00:00Z");
+
+        payment.captureCodOrder(first, now);
+        payment.failCodOrder(second, now, "DELIVERY_FAILED");
+
+        assertThat(payment.domainEvents().stream().filter(CodOrderCapturedEvent.class::isInstance)
+                .map(CodOrderCapturedEvent.class::cast)).singleElement().satisfies(captured -> {
+                    assertThat(captured.orderId()).isEqualTo(first);
+                    assertThat(captured.capturedAmount()).isEqualTo(Money.vnd(60_000));
+                });
+        assertThat(payment.domainEvents().stream().filter(CodOrderFailedEvent.class::isInstance)
+                .map(CodOrderFailedEvent.class::cast)).singleElement().satisfies(failed -> {
+                    assertThat(failed.orderId()).isEqualTo(second);
+                    assertThat(failed.failureCode()).isEqualTo("DELIVERY_FAILED");
+                });
+    }
+
+    @Test
     void shouldMarkPaymentSucceeded() {
         Payment payment = createPayment(PaymentMethod.VNPAY);
         Instant paidAt = Instant.now();
@@ -43,6 +70,17 @@ class PaymentTest {
         assertEquals(PaymentStatus.SUCCESS, payment.status());
         assertEquals(Money.vnd(100_000), payment.capturedAmount());
         assertEquals(paidAt, payment.paidAt());
+    }
+
+    @Test
+    void signedLateCaptureCanRecoverExpiredVnpayPaymentForOrderCompensation() {
+        Payment payment = createPayment(PaymentMethod.VNPAY);
+        payment.markExpired();
+        payment.clearDomainEvents();
+        payment.markSucceeded(Instant.parse("2026-01-01T00:20:00Z"));
+        assertEquals(PaymentStatus.SUCCESS, payment.status());
+        assertEquals(Money.vnd(100_000), payment.capturedAmount());
+        assertTrue(payment.domainEvents().stream().anyMatch(PaymentSucceededEvent.class::isInstance));
     }
 
     @Test

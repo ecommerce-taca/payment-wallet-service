@@ -3,6 +3,10 @@ package com.taca.paymentwallet.presentation.rest.payment;
 import com.taca.paymentwallet.application.command.CreatePaymentCommand;
 import com.taca.paymentwallet.application.command.CreatePaymentOrderCommand;
 import com.taca.paymentwallet.application.command.ProcessVnpayWebhookCommand;
+import com.taca.paymentwallet.application.port.out.RefundRepositoryPort;
+import com.taca.paymentwallet.application.exception.RefundNotFoundException;
+import com.taca.paymentwallet.domain.valueobject.RefundId;
+import com.taca.paymentwallet.application.service.VoidCodPaymentService;
 import com.taca.paymentwallet.application.command.RequestRefundCommand;
 import com.taca.paymentwallet.application.exception.InvalidPaymentRequestException;
 import com.taca.paymentwallet.application.port.in.CreatePaymentUseCase;
@@ -39,6 +43,8 @@ public class PaymentController {
     private final GetPaymentUseCase getPaymentUseCase;
 
     private final RequestRefundUseCase requestRefundUseCase;
+    private final RefundRepositoryPort refundRepository;
+    private final VoidCodPaymentService voidCodPaymentService;
 
     private final RefundRestMapper refundRestMapper = new RefundRestMapper();
 
@@ -47,13 +53,17 @@ public class PaymentController {
             ProcessVnpayWebhookUseCase processVnpayWebhookUseCase,
             InternalCallerPolicy internalCallerPolicy,
             GetPaymentUseCase getPaymentUseCase,
-            RequestRefundUseCase requestRefundUseCase
+            RequestRefundUseCase requestRefundUseCase,
+            RefundRepositoryPort refundRepository,
+            VoidCodPaymentService voidCodPaymentService
     ) {
         this.createPaymentUseCase = Objects.requireNonNull(createPaymentUseCase);
         this.processVnpayWebhookUseCase = Objects.requireNonNull(processVnpayWebhookUseCase);
         this.internalCallerPolicy = Objects.requireNonNull(internalCallerPolicy);
         this.getPaymentUseCase = Objects.requireNonNull(getPaymentUseCase);
         this.requestRefundUseCase = Objects.requireNonNull(requestRefundUseCase);
+        this.refundRepository = Objects.requireNonNull(refundRepository);
+        this.voidCodPaymentService = Objects.requireNonNull(voidCodPaymentService);
     }
 
     @PostMapping
@@ -173,6 +183,31 @@ public class PaymentController {
                         new ApiMeta(requestId.trim())
                 )
         );
+    }
+
+    @GetMapping("/refunds/{refundId}")
+    public ResponseEntity<ApiResponse<RequestRefundData>> getRefundStatus(@PathVariable UUID refundId,
+            @RequestHeader("X-Request-ID") String requestId) {
+        requireHeaderValue(requestId, "X-Request-ID");
+        internalCallerPolicy.requireOrderCommerce();
+        var refund = refundRepository.findById(new RefundId(refundId))
+                .orElseThrow(() -> new RefundNotFoundException(new RefundId(refundId)));
+        return ResponseEntity.ok(new ApiResponse<>(new RequestRefundData(refund.id().value(),
+                refund.paymentId().value(), refund.amount().amount(), refund.amount().currency(),
+                refund.status().name()), new ApiMeta(requestId.trim())));
+    }
+
+    @PostMapping("/{paymentId}/cod/void")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> voidCodGroup(
+            @PathVariable UUID paymentId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-Request-ID") String requestId) {
+        requireHeaderValue(idempotencyKey, "Idempotency-Key");
+        requireHeaderValue(requestId, "X-Request-ID");
+        internalCallerPolicy.requireOrderCommerce();
+        String status = voidCodPaymentService.voidGroup(paymentId);
+        return ResponseEntity.ok(new ApiResponse<>(java.util.Map.of("payment_id", paymentId,
+                "status", status), new ApiMeta(requestId.trim())));
     }
 
     private UUID parsePaymentId(String value) {

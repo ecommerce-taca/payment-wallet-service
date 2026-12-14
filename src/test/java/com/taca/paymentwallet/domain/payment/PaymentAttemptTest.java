@@ -75,6 +75,16 @@ class PaymentAttemptTest {
     }
 
     @Test
+    void lateProviderSuccessSupersedesLocalExpiry() {
+        PaymentAttempt attempt = createAttempt();
+        attempt.markExpired(EXPIRES_AT);
+        Instant paidAt = EXPIRES_AT.plusSeconds(60);
+        attempt.markSucceeded(paidAt);
+        assertThat(attempt.status()).isEqualTo(PaymentAttemptStatus.SUCCESS);
+        assertThat(attempt.completedAt()).isEqualTo(paidAt);
+    }
+
+    @Test
     void shouldMarkAttemptFailed() {
         PaymentAttempt attempt =
                 createAttempt();

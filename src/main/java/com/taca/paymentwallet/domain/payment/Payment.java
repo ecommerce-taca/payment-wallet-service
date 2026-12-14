@@ -226,7 +226,8 @@ public class Payment extends AggregateRoot {
     }
 
     public void markSucceeded(Instant paidAt) {
-        if (status != PaymentStatus.PENDING && status != PaymentStatus.PENDING_COD) {
+        if (status != PaymentStatus.PENDING && status != PaymentStatus.PENDING_COD
+                && !(status == PaymentStatus.EXPIRED && method == PaymentMethod.VNPAY)) {
             throw new InvalidPaymentStateException(status, "mark succeeded");
         }
 
@@ -296,6 +297,7 @@ public class Payment extends AggregateRoot {
 
         PaymentOrder captured = current.captureCod(occurredAt);
         replaceOrder(captured);
+        registerEvent(CodOrderCapturedEvent.now(id, orderId, captured.totalAmount(), occurredAt));
 
         capturedAmount = capturedAmount.add(captured.totalAmount());
 
@@ -325,6 +327,7 @@ public class Payment extends AggregateRoot {
 
         PaymentOrder failed = current.failCod(occurredAt, failureCode);
         replaceOrder(failed);
+        registerEvent(CodOrderFailedEvent.now(id, orderId, failureCode, occurredAt));
 
         if (allCodOrdersFailed() && !capturedAmount.isPositive()) {
             markFailed(failed.codFailureCode());

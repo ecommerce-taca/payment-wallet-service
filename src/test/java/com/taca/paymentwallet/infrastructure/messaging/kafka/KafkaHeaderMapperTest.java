@@ -51,6 +51,8 @@ class KafkaHeaderMapperTest {
 
         assertThat(header(record, "event_id"))
                 .isEqualTo(eventId.toString());
+        assertThat(header(record, "event_type"))
+                .isEqualTo("payment.created");
 
         assertThat(header(record, "request_id"))
                 .isEqualTo("req-001");

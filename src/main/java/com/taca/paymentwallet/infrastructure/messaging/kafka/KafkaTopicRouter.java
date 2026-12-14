@@ -17,7 +17,9 @@ public class KafkaTopicRouter {
         Objects.requireNonNull(message, "message must not be null");
 
         return switch (message.eventType()) {
-            case "payment.created" -> Optional.of(properties.paymentEvents());
+            case "payment.created", "payment.succeeded", "payment.failed",
+                    "payment.expired", "payment.refunded", "payment.cod_order_captured",
+                    "payment.cod_order_failed" -> Optional.of(properties.paymentEvents());
             case "wallet.allocated" -> Optional.of(properties.walletEvents());
             default -> Optional.empty();
         };

@@ -134,6 +134,14 @@ public class PaymentAttemptRepositoryAdapter
                 );
     }
 
+    @Override
+    public List<PaymentAttempt> findExpiredPending(String provider, java.time.Instant now) {
+        LocalDateTime cutoff = PersistenceTimeMapper.toLocalDateTime(now);
+        return repository.findTop100ByProviderAndStatusAndExpiresAtLessThanEqualOrderByExpiresAtAsc(
+                        normalizeProvider(provider), PaymentAttemptStatus.PENDING.name(), cutoff)
+                .stream().map(mapper::toDomain).toList();
+    }
+
     private PaymentAttempt insertNew(
             PaymentAttempt attempt
     ) {

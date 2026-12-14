@@ -102,7 +102,8 @@ class ProcessCodPaymentServiceTest {
         assertThat(posting.businessKey())
                 .isEqualTo("COD_CAPTURE:" + payment.id().value() + ":" + orderId);
 
-        assertThat(outbox.events).hasSize(2);
+        assertThat(outbox.events).hasSize(3);
+        assertThat(outbox.events).anyMatch(CodOrderCapturedEvent.class::isInstance);
         assertThat(outbox.events).anyMatch(PaymentSucceededEvent.class::isInstance);
         assertThat(outbox.events).anyMatch(WalletAllocatedEvent.class::isInstance);
 
