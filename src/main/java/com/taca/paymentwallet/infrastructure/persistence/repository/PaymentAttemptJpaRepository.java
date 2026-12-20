@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.time.LocalDateTime;
 
 public interface PaymentAttemptJpaRepository extends JpaRepository<PaymentAttemptJpaEntity, UUID> {
 
@@ -17,4 +18,7 @@ public interface PaymentAttemptJpaRepository extends JpaRepository<PaymentAttemp
     );
 
     boolean existsByPaymentIdAndStatus(UUID paymentId, String status);
+
+    List<PaymentAttemptJpaEntity> findTop100ByProviderAndStatusAndExpiresAtLessThanEqualOrderByExpiresAtAsc(
+            String provider, String status, LocalDateTime expiresAt);
 }

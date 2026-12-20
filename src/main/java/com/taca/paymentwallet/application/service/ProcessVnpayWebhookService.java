@@ -192,6 +192,12 @@ public class ProcessVnpayWebhookService implements ProcessVnpayWebhookUseCase {
                 webhookAmount
         );
 
+        if (payment.status() == PaymentStatus.EXPIRED && !isVnpaySuccess(command)) {
+            paymentProviderEventPort.markApplied(PROVIDER, command.providerEventId());
+            return new ProcessVnpayWebhookResult(payment.id().value(), payment.status().name(),
+                    WebhookProcessingAction.DUPLICATE);
+        }
+
         if (isVnpaySuccess(command)) {
             applySuccessfulPayment(
                     payment
@@ -249,7 +255,6 @@ public class ProcessVnpayWebhookService implements ProcessVnpayWebhookUseCase {
     private boolean isTerminal(Payment payment) {
         return payment.status() == PaymentStatus.SUCCESS
                 || payment.status() == PaymentStatus.FAILED
-                || payment.status() == PaymentStatus.EXPIRED
                 || payment.status() == PaymentStatus.PARTIALLY_REFUNDED
                 || payment.status() == PaymentStatus.REFUNDED;
     }

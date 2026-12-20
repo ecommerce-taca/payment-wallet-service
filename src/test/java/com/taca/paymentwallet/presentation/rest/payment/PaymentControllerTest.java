@@ -7,6 +7,8 @@ import com.taca.paymentwallet.application.exception.*;
 import com.taca.paymentwallet.application.port.in.CreatePaymentUseCase;
 import com.taca.paymentwallet.application.port.in.GetPaymentUseCase;
 import com.taca.paymentwallet.application.port.in.ProcessVnpayWebhookUseCase;
+import com.taca.paymentwallet.application.port.out.RefundRepositoryPort;
+import com.taca.paymentwallet.application.service.VoidCodPaymentService;
 import com.taca.paymentwallet.application.port.in.RequestRefundUseCase;
 import com.taca.paymentwallet.application.query.GetPaymentQuery;
 import com.taca.paymentwallet.application.result.*;
@@ -14,6 +16,10 @@ import com.taca.paymentwallet.application.security.InternalCallerPolicy;
 import com.taca.paymentwallet.domain.payment.InvalidPaymentStateException;
 import com.taca.paymentwallet.domain.payment.PaymentStatus;
 import com.taca.paymentwallet.domain.refund.RefundLimitExceededException;
+import com.taca.paymentwallet.domain.refund.Refund;
+import com.taca.paymentwallet.domain.refund.RefundStatus;
+import com.taca.paymentwallet.domain.valueobject.RefundId;
+import com.taca.paymentwallet.domain.valueobject.IdempotencyKey;
 import com.taca.paymentwallet.domain.valueobject.Money;
 import com.taca.paymentwallet.domain.valueobject.PaymentId;
 import com.taca.paymentwallet.presentation.rest.GlobalRestExceptionHandler;
@@ -27,6 +33,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -47,6 +54,8 @@ class PaymentControllerTest {
     private GetPaymentUseCase getPaymentUseCase;
 
     private RequestRefundUseCase requestRefundUseCase;
+    private RefundRepositoryPort refundRepository;
+    private VoidCodPaymentService voidCodPaymentService;
 
     private MockMvc mockMvc;
 
@@ -57,19 +66,56 @@ class PaymentControllerTest {
         internalCallerPolicy = mock(InternalCallerPolicy.class);
         getPaymentUseCase = mock(GetPaymentUseCase.class);
         requestRefundUseCase = mock(RequestRefundUseCase.class);
+        refundRepository = mock(RefundRepositoryPort.class);
+        voidCodPaymentService = mock(VoidCodPaymentService.class);
 
         PaymentController controller = new PaymentController(
                 createPaymentUseCase,
                 processVnpayWebhookUseCase,
                 internalCallerPolicy,
                 getPaymentUseCase,
-                requestRefundUseCase
+                requestRefundUseCase,
+                refundRepository,
+                voidCodPaymentService
         );
 
         mockMvc = MockMvcBuilders
                 .standaloneSetup(controller)
                 .setControllerAdvice(new GlobalRestExceptionHandler())
                 .build();
+    }
+
+    @Test
+    void shouldExposeRefundStatusOnlyThroughInternalCallerPolicy() throws Exception {
+        UUID refundId = UUID.randomUUID();
+        UUID paymentId = UUID.randomUUID();
+        when(refundRepository.findById(new RefundId(refundId))).thenReturn(Optional.of(
+                Refund.rehydrate(new RefundId(refundId), new PaymentId(paymentId), Money.vnd(1820),
+                        "STOCK_FAILURE", new IdempotencyKey("refund-" + paymentId),
+                        RefundStatus.REQUESTED, null)));
+
+        mockMvc.perform(get("/api/v1/payments/refunds/{refundId}", refundId)
+                        .header("X-Request-ID", "refund-query-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("REQUESTED"))
+                .andExpect(jsonPath("$.data.amount").value(1820));
+        InOrder inOrder = inOrder(internalCallerPolicy, refundRepository);
+        inOrder.verify(internalCallerPolicy).requireOrderCommerce();
+        inOrder.verify(refundRepository).findById(new RefundId(refundId));
+    }
+
+    @Test
+    void shouldVoidCodGroupOnlyForOrderCaller() throws Exception {
+        UUID paymentId = UUID.randomUUID();
+        when(voidCodPaymentService.voidGroup(paymentId)).thenReturn("FAILED");
+        mockMvc.perform(post("/api/v1/payments/{paymentId}/cod/void", paymentId)
+                        .header("Idempotency-Key", "cod-void-1")
+                        .header("X-Request-ID", "req-void-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("FAILED"));
+        InOrder inOrder = inOrder(internalCallerPolicy, voidCodPaymentService);
+        inOrder.verify(internalCallerPolicy).requireOrderCommerce();
+        inOrder.verify(voidCodPaymentService).voidGroup(paymentId);
     }
 
     @Test
