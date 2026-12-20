@@ -28,6 +28,7 @@ public class KafkaHeaderMapper {
                 KafkaHeaderNames.EVENT_ID,
                 message.eventId().toString()
         );
+        add(record, "event_type", message.eventType());
 
         if (message.headers() == null || message.headers().isBlank()) {
             return;

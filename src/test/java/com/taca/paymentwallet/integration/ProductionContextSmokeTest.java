@@ -91,6 +91,21 @@ class ProductionContextSmokeTest {
                 "app.outbox.publisher.enabled",
                 () -> "false"
         );
+
+        registry.add(
+                "app.kafka.health.enabled",
+                () -> "false"
+        );
+
+        registry.add(
+                "app.kafka.topic-admin.enabled",
+                () -> "false"
+        );
+
+        registry.add(
+                "app.kafka.listeners.enabled",
+                () -> "false"
+        );
     }
 
     @Autowired

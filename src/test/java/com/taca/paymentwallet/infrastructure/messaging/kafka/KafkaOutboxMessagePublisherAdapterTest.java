@@ -301,6 +301,12 @@ class KafkaOutboxMessagePublisherAdapterTest {
                 adapter.supportedEventTypes()
         ).containsExactlyInAnyOrder(
                 "payment.created",
+                "payment.succeeded",
+                "payment.failed",
+                "payment.expired",
+                "payment.refunded",
+                "payment.cod_order_captured",
+                "payment.cod_order_failed",
                 "wallet.allocated"
         );
     }

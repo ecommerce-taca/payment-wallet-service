@@ -21,6 +21,12 @@ public class KafkaOutboxMessagePublisherAdapter
     private static final Set<String> SUPPORTED_EVENT_TYPES =
             Set.of(
                     "payment.created",
+                    "payment.succeeded",
+                    "payment.failed",
+                    "payment.expired",
+                    "payment.refunded",
+                    "payment.cod_order_captured",
+                    "payment.cod_order_failed",
                     "wallet.allocated"
             );
 

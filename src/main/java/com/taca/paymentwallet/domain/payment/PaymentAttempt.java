@@ -198,7 +198,8 @@ public class PaymentAttempt {
     public void markSucceeded(
             Instant completedAt
     ) {
-        requirePending("mark succeeded");
+        if (status != PaymentAttemptStatus.PENDING && status != PaymentAttemptStatus.EXPIRED)
+            throw new IllegalStateException("Cannot mark succeeded payment attempt with status " + status);
 
         requireCompletedAt(completedAt);
 

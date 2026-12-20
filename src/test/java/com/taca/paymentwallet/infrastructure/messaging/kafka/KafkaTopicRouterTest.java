@@ -35,8 +35,11 @@ class KafkaTopicRouterTest {
     }
 
     @Test
-    void shouldNotRouteBlockedPaymentEvent() {
-        assertThat(router.route(message("payment.succeeded"))).isEmpty();
+    void shouldRoutePaymentResultEvents() {
+        for (String type : new String[] {"payment.succeeded", "payment.failed", "payment.expired",
+                "payment.refunded", "payment.cod_order_captured", "payment.cod_order_failed"}) {
+            assertThat(router.route(message(type))).contains("payment.events.v1");
+        }
     }
 
     @Test
@@ -47,14 +50,6 @@ class KafkaTopicRouterTest {
     @Test
     void shouldNotInventTopicForPayoutRequested() {
         assertThat(router.route(message("payout.requested"))).isEmpty();
-    }
-
-    @Test
-    void shouldNotRoutePaymentEventsMissingBuyerRecipientContract() {
-        assertThat(router.route(message("payment.succeeded"))).isEmpty();
-        assertThat(router.route(message("payment.failed"))).isEmpty();
-        assertThat(router.route(message("payment.expired"))).isEmpty();
-        assertThat(router.route(message("payment.refunded"))).isEmpty();
     }
 
     @Test

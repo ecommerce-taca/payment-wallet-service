@@ -29,6 +29,29 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ProcessVnpayWebhookServiceTest {
 
     @Test
+    void signedLateSuccessAfterLocalExpiryStillCapturesAndEmitsSuccess() {
+        PaymentId paymentId = new PaymentId(UUID.randomUUID());
+        Payment payment = createPendingVnpayPayment(paymentId, new ShopId(UUID.randomUUID()));
+        payment.markExpired();
+        payment.clearDomainEvents();
+        PaymentAttempt attempt = createPendingAttempt(paymentId, "vnpay-txn-001");
+        attempt.markExpired(Instant.parse("2026-09-27T06:31:00Z"));
+        var payments = new FakePaymentRepositoryPort(payment);
+        var attempts = new FakePaymentAttemptRepositoryPort(attempt);
+        var providerEvents = new FakePaymentProviderEventPort(true);
+        var allocations = new FakePaymentAllocationRepositoryPort();
+        var wallets = new FakeWalletRepositoryPort();
+        var ledgers = new FakeLedgerPostingRepositoryPort();
+        var outbox = new FakeOutboxPort();
+        var service = newService(payments, attempts, providerEvents, allocations, wallets, ledgers, outbox);
+
+        ProcessVnpayWebhookResult result = service.execute(successCommand(100_000));
+        assertEquals("SUCCESS", result.paymentStatus());
+        assertEquals(PaymentAttemptStatus.SUCCESS, attempts.attempt.status());
+        assertTrue(outbox.events.stream().anyMatch(PaymentSucceededEvent.class::isInstance));
+    }
+
+    @Test
     void shouldApplySuccessfulVnpayWebhook() {
         PaymentId paymentId = new PaymentId(UUID.randomUUID());
         ShopId shopId = new ShopId(UUID.randomUUID());
