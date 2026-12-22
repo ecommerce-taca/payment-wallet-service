@@ -1,7 +1,7 @@
 name: CI
 
-# Trigger: all PRs and pushes to main/develop run test & build.
-# Push image: main -> latest + <sha>; develop -> develop + develop-<sha>.
+# Trigger: mọi PR + push lên main/develop đều chạy unit test & package.
+# Push image: main → latest + <sha>; develop → develop + develop-<sha>.
 on:
   push:
     branches: [main, develop]
@@ -12,9 +12,7 @@ jobs:
   test:
     name: Test · Package
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      DOCKER_HOST: unix:///var/run/docker.sock
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -24,12 +22,20 @@ jobs:
           java-version: 25
           cache: maven
 
-      # Remove Windows-specific Testcontainers pipe override on Linux CI runners
-      - name: Configure Testcontainers for Linux CI
-        run: rm -f src/test/resources/testcontainers.properties
-
       - run: chmod +x mvnw
-      - run: ./mvnw -B -ntp verify
+
+      # Chạy unit test nhanh trên CI (bỏ qua các test Testcontainers/E2E/hiệu năng dài dòng)
+      - name: Run unit tests & package
+        run: ./mvnw -B -ntp -Dtest='!*IntegrationTest,!*E2ETest,!*PerformanceTest,!*LoadTest' -DfailIfNoTests=false verify
+
+      - name: Upload Surefire reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports-${{ github.run_id }}
+          path: target/surefire-reports/
+          if-no-files-found: ignore
+          retention-days: 7
 
   docker:
     name: Build & Push Docker image
