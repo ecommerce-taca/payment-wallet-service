@@ -2,10 +2,14 @@ package com.taca.paymentwallet.application.service;
 
 import com.taca.paymentwallet.application.exception.ForbiddenException;
 import com.taca.paymentwallet.application.exception.PaymentNotFoundException;
+import com.taca.paymentwallet.application.exception.UnauthenticatedException;
 import com.taca.paymentwallet.application.port.out.PaymentRepositoryPort;
 import com.taca.paymentwallet.application.query.GetPaymentQuery;
 import com.taca.paymentwallet.application.result.GetPaymentResult;
 import com.taca.paymentwallet.application.security.PaymentVisibilityPolicy;
+import com.taca.paymentwallet.application.security.AuthenticationGuard;
+import com.taca.paymentwallet.application.security.ActorContextHolder;
+import com.taca.paymentwallet.application.security.InternalCallerContextHolder;
 import com.taca.paymentwallet.domain.payment.Payment;
 import com.taca.paymentwallet.domain.payment.PaymentMethod;
 import com.taca.paymentwallet.domain.payment.PaymentOrder;
@@ -28,6 +32,18 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
 
 class GetPaymentServiceTest {
+
+    @Test
+    void shouldRejectAnonymousCallerBeforeLookingUpPayment() {
+        ActorContextHolder.clear();
+        InternalCallerContextHolder.clear();
+        PaymentRepositoryPort repository = mock(PaymentRepositoryPort.class);
+        var service = new GetPaymentService(repository, new PaymentVisibilityPolicy(new AuthenticationGuard()));
+
+        assertThrows(UnauthenticatedException.class,
+                () -> service.execute(new GetPaymentQuery(UUID.randomUUID())));
+        verifyNoInteractions(repository);
+    }
 
     @Test
     void shouldReturnPaymentDetail() {
@@ -147,7 +163,7 @@ class GetPaymentServiceTest {
                 () -> service.execute(new GetPaymentQuery(paymentUuid))
         );
 
-        verifyNoInteractions(visibilityPolicy);
+        verify(visibilityPolicy).requireAuthenticatedCaller();
     }
 
     @Test

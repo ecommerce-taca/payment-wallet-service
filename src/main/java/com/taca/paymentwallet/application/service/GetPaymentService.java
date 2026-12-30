@@ -31,6 +31,8 @@ public class GetPaymentService implements GetPaymentUseCase {
     public GetPaymentResult execute(GetPaymentQuery query) {
         Objects.requireNonNull(query, "query must not be null");
 
+        paymentVisibilityPolicy.requireAuthenticatedCaller();
+
         PaymentId paymentId = new PaymentId(query.paymentId());
 
         Payment payment = paymentRepository.findById(paymentId)

@@ -1,6 +1,6 @@
 package com.taca.paymentwallet.application.security;
 
-import com.taca.paymentwallet.application.exception.ForbiddenException;
+import com.taca.paymentwallet.application.exception.PaymentNotFoundException;
 import com.taca.paymentwallet.application.exception.UnauthenticatedException;
 import com.taca.paymentwallet.application.result.GetPaymentOrderResult;
 import com.taca.paymentwallet.application.result.GetPaymentResult;
@@ -75,7 +75,7 @@ class PaymentVisibilityPolicyTest {
                 newPolicy();
 
         assertThrows(
-                ForbiddenException.class,
+                PaymentNotFoundException.class,
                 () -> policy.requireCanView(
                         payment(UUID.randomUUID())
                 )
@@ -116,7 +116,7 @@ class PaymentVisibilityPolicyTest {
                 newPolicy();
 
         assertThrows(
-                ForbiddenException.class,
+                PaymentNotFoundException.class,
                 () -> policy.requireCanView(
                         payment(UUID.randomUUID())
                 )
@@ -136,7 +136,7 @@ class PaymentVisibilityPolicyTest {
                 newPolicy();
 
         assertThrows(
-                ForbiddenException.class,
+                PaymentNotFoundException.class,
                 () -> policy.requireCanView(
                         payment(UUID.randomUUID())
                 )

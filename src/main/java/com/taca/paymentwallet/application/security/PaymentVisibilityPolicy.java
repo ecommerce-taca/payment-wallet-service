@@ -1,7 +1,8 @@
 package com.taca.paymentwallet.application.security;
 
-import com.taca.paymentwallet.application.exception.ForbiddenException;
+import com.taca.paymentwallet.application.exception.PaymentNotFoundException;
 import com.taca.paymentwallet.application.result.GetPaymentResult;
+import com.taca.paymentwallet.domain.valueobject.PaymentId;
 
 import java.util.Objects;
 
@@ -14,6 +15,12 @@ public class PaymentVisibilityPolicy {
     ) {
         this.authenticationGuard =
                 Objects.requireNonNull(authenticationGuard);
+    }
+
+    public void requireAuthenticatedCaller() {
+        if (!isOrderCommerceInternal()) {
+            authenticationGuard.requireActor();
+        }
     }
 
     public void requireCanView(
@@ -39,7 +46,7 @@ public class PaymentVisibilityPolicy {
             return;
         }
 
-        throw new ForbiddenException();
+        throw new PaymentNotFoundException(new PaymentId(payment.paymentId()));
     }
 
     private boolean isOrderCommerceInternal() {
