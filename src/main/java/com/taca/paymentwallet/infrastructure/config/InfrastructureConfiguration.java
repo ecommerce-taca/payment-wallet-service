@@ -337,9 +337,10 @@ public class InfrastructureConfiguration {
 
     @Bean
     SellerPayoutReadPort sellerPayoutReadPort(
-            PayoutJpaRepository payoutRepository
+            PayoutJpaRepository payoutRepository,
+            BankAccountSnapshotPersistenceCodec snapshotCodec
     ) {
-        return new SellerPayoutReadAdapter(payoutRepository);
+        return new SellerPayoutReadAdapter(payoutRepository, snapshotCodec);
     }
 
     @Bean

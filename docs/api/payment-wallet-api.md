@@ -35,12 +35,12 @@ Phase 7 triển khai và kiểm thử:
 - `GET /api/v1/seller/wallet`
 - `GET /api/v1/seller/wallet/ledger`
 - `GET /api/v1/seller/revenue`
+- `GET /api/v1/seller/payouts`
 
 Các target endpoint seller chưa được runtime expose:
 
 - `GET /api/v1/seller/revenue/export`
 - `POST /api/v1/seller/payouts`
-- `GET /api/v1/seller/payouts`
 
 `POST /seller/payouts` bị production-gate vì các contract payout quan trọng vẫn OPEN theo ADR-003.
 
@@ -75,7 +75,7 @@ Phase 9 không tạo `/api/v1/admin/operations`.
 | 7 | `GET /seller/revenue` | Seller | Báo cáo doanh thu | Implemented |
 | 7a | `GET /seller/revenue/export` | Seller | Xuất báo cáo doanh thu | Not implemented |
 | 8 | `POST /seller/payouts` | Seller + step-up | Yêu cầu rút tiền | Blocked — ADR-003 |
-| 9 | `GET /seller/payouts` | Seller | Xem payout history | Not implemented |
+| 9 | `GET /seller/payouts` | Seller | Xem payout history | Implemented |
 | 10 | `GET /admin/payments/reconciliation` | `FINANCE_OPS` | Reconcile provider/payment/ledger | Implemented |
 | 11 | `GET /admin/fees` | `FINANCE_OPS` | Danh sách version commission | Implemented |
 | 12 | `PUT /admin/fees` | `FINANCE_OPS` + step-up | Tạo commission version mới | Implemented |
@@ -644,7 +644,7 @@ Runtime status:
 
 - payout domain/application/persistence foundation tồn tại;
 - production `RequestPayoutUseCase` bean không được đăng ký;
-- `SellerPayoutController` không được expose;
+- `POST /seller/payouts` không được expose;
 - `PayoutContractGateTest` bảo vệ các invariant này.
 
 Các contract OPEN trong ADR-003:
@@ -662,9 +662,14 @@ Cho đến khi các contract này được resolve:
 
 #### 3.6.2 `GET /seller/payouts`
 
-Endpoint nằm trong target API inventory nhưng runtime chưa implement.
+Endpoint chỉ đọc lịch sử payout của shop trong seller scope. Bắt buộc có
+`X-Request-ID`. Query gồm `page` (mặc định 1), `size` (mặc định 20, tối đa 100)
+và `status` tùy chọn (`REQUESTED`, `PROCESSING`, `SUCCESS`, `FAILED`, `CANCELLED`).
 
-Không tự suy diễn response shape, pagination hoặc filtering behavior nếu chưa có contract authoritative tương ứng.
+Response gồm `data` là danh sách payout và `meta` chứa `request_id`, `page`,
+`size`, `total`, `total_pages`. Trường `bank_account_snapshot` chỉ trả mã ngân hàng
+và tối đa bốn số cuối đã che, ví dụ `VCB ****4838`. API không trả snapshot lưu trữ
+hoặc tên chủ tài khoản. API tạo payout tiếp tục bị khóa theo ADR-003.
 
 ### 3.7 Reconciliation and operational endpoints
 
@@ -987,7 +992,7 @@ Các code ở mục này không đồng nghĩa endpoint tương ứng đã đư�
 | 7 | Seller payout gate projection | KYC/shop-status projection chưa được chốt theo ADR-003. |
 | 8 | Bank account source | Ownership/source của `bank_account_id` chưa được chốt theo ADR-003. |
 | 9 | Payout notification recipient | `owner_user_id` và `owner_email` chưa có authoritative source theo ADR-003. |
-| 10 | Seller payout history | Target endpoint có trong API inventory nhưng runtime chưa implement. |
+| 10 | Seller payout history | GET đã triển khai và chỉ đọc trong seller scope. POST tiếp tục bị khóa theo ADR-003. |
 | 11 | Settlement trigger/eligibility | Hold window, eligible timestamp và upstream trigger để tạo settlement batch mới vẫn OPEN theo ADR-003. Production `SettlementCandidatePort` và `RunSettlementUseCase` tiếp tục không được wire. Admin retry semantics cho persisted `FAILED` batch đã được resolve và runtime endpoint đã implement. |
 | 12 | Admin finance summary export storage scaling | Runtime hiện dùng temporary in-process storage. Multi-instance deployment có thể thay bằng shared object storage mà không thay đổi application/API contract. |
 | 13 | External tracing backend | Phase 9 implement W3C trace propagation nhưng chưa yêu cầu Tempo/Zipkin/Jaeger/OpenTelemetry Collector exporter. |
@@ -1035,17 +1040,16 @@ Payout foundation vẫn được giữ:
 - payout persistence;
 - payout contract tests.
 
-Nhưng production seller payout không được expose:
+Production payout request tiếp tục bị khóa:
 
 - production `RequestPayoutUseCase` bean không được đăng ký;
-- `SellerPayoutController` không tồn tại;
+- `SellerPayoutController` chỉ expose GET lịch sử payout;
 - ADR-003 vẫn giữ payout gate và bank-account source ở trạng thái OPEN.
 
 Các target endpoint chưa runtime implement/expose:
 
 - `GET /seller/revenue/export`;
-- `POST /seller/payouts`;
-- `GET /seller/payouts`.
+- `POST /seller/payouts`.
 
 Phase 7 vì vậy được close cho phần seller wallet/ledger/revenue và payout safety gate. Những target contract chưa hoàn thiện tiếp tục được carry forward rõ ràng thay vì được giả lập để đạt trạng thái DONE.
 
