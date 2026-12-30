@@ -27,6 +27,18 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import com.taca.paymentwallet.application.exception.InvalidVnpaySignatureException;
+import com.taca.paymentwallet.application.exception.PaymentAmountMismatchException;
+import com.taca.paymentwallet.application.exception.PaymentAttemptNotFoundException;
+import com.taca.paymentwallet.application.exception.PaymentNotFoundException;
+import com.taca.paymentwallet.application.result.WebhookProcessingAction;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -92,6 +104,95 @@ public class PaymentController {
                         new ApiMeta(requestId.trim())
                 )
         );
+    }
+
+    @GetMapping("/webhook")
+    public ResponseEntity<Map<String, String>> processVnpayIpnGet(
+            @RequestParam Map<String, String> params
+    ) {
+        if (params == null || params.isEmpty()) {
+            return ResponseEntity.ok(Map.of("RspCode", "99", "Message", "Invalid Request"));
+        }
+
+        String txnRef = params.get("vnp_TxnRef");
+        String responseCode = params.get("vnp_ResponseCode");
+        String transactionStatus = params.get("vnp_TransactionStatus");
+        if (transactionStatus == null || transactionStatus.isBlank()) {
+            transactionStatus = responseCode;
+        }
+        String amountRaw = params.get("vnp_Amount");
+        if (txnRef == null || txnRef.isBlank()
+                || responseCode == null || responseCode.isBlank()
+                || transactionStatus == null || transactionStatus.isBlank()
+                || amountRaw == null || amountRaw.isBlank()) {
+            return ResponseEntity.ok(Map.of("RspCode", "99", "Message", "Invalid Request"));
+        }
+
+        long amount;
+        try {
+            long minorAmount = Long.parseLong(amountRaw.trim());
+            if (minorAmount <= 0 || minorAmount % 100 != 0) {
+                return ResponseEntity.ok(Map.of("RspCode", "04", "Message", "Invalid Amount"));
+            }
+            amount = minorAmount / 100L;
+        } catch (NumberFormatException ex) {
+            return ResponseEntity.ok(Map.of("RspCode", "04", "Message", "Invalid Amount"));
+        }
+
+        String currency = params.get("vnp_CurrCode");
+        if (currency == null || currency.isBlank()) {
+            currency = "VND";
+        }
+
+        String transactionNo = params.get("vnp_TransactionNo");
+        String providerEventId = (transactionNo != null && !transactionNo.isBlank() && !"0".equals(transactionNo.trim()))
+                ? "vnpay_" + txnRef.trim() + "_" + transactionNo.trim()
+                : "vnpay_" + txnRef.trim() + "_" + params.getOrDefault("vnp_PayDate", "nopaydate").trim() + "_" + responseCode.trim();
+
+        ProcessVnpayWebhookCommand command = new ProcessVnpayWebhookCommand(
+                providerEventId,
+                txnRef.trim(),
+                responseCode.trim(),
+                transactionStatus.trim(),
+                amount,
+                currency.trim(),
+                computeVnpayPayloadHash(params),
+                new LinkedHashMap<>(params)
+        );
+
+        try {
+            ProcessVnpayWebhookResult result = processVnpayWebhookUseCase.execute(command);
+            if (result.action() == WebhookProcessingAction.DUPLICATE) {
+                return ResponseEntity.ok(Map.of("RspCode", "02", "Message", "Order already confirmed"));
+            }
+            return ResponseEntity.ok(Map.of("RspCode", "00", "Message", "Confirm Success"));
+        } catch (InvalidVnpaySignatureException ex) {
+            return ResponseEntity.ok(Map.of("RspCode", "97", "Message", "Invalid Checksum"));
+        } catch (PaymentAttemptNotFoundException | PaymentNotFoundException ex) {
+            return ResponseEntity.ok(Map.of("RspCode", "01", "Message", "Order not Found"));
+        } catch (PaymentAmountMismatchException ex) {
+            return ResponseEntity.ok(Map.of("RspCode", "04", "Message", "Invalid Amount"));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.ok(Map.of("RspCode", "99", "Message", "Invalid Request"));
+        }
+    }
+
+    private String computeVnpayPayloadHash(Map<String, String> params) {
+        TreeMap<String, String> sorted = new TreeMap<>(params);
+        StringBuilder canonical = new StringBuilder();
+        for (Map.Entry<String, String> entry : sorted.entrySet()) {
+            if (!canonical.isEmpty()) {
+                canonical.append('&');
+            }
+            canonical.append(entry.getKey()).append('=').append(entry.getValue() == null ? "" : entry.getValue());
+        }
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.toString().getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 not available", ex);
+        }
     }
 
     @PostMapping("/webhook")
@@ -307,3 +408,4 @@ public class PaymentController {
         );
     }
 }
+
