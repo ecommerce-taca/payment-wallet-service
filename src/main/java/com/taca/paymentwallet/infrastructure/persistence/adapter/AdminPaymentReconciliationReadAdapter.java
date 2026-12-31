@@ -9,6 +9,7 @@ import com.taca.paymentwallet.infrastructure.persistence.repository.AdminPayment
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 public class AdminPaymentReconciliationReadAdapter
         implements AdminPaymentReconciliationReadPort {
@@ -40,7 +41,7 @@ public class AdminPaymentReconciliationReadAdapter
             Instant checkedAt
     ) {
         return new AdminPaymentReconciliationView(
-                projection.getPaymentId(),
+                UUID.fromString(projection.getPaymentId()),
                 projection.getProvider(),
                 projection.getLocalStatus(),
                 projection.getProviderStatus(),

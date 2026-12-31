@@ -1,10 +1,8 @@
 package com.taca.paymentwallet.infrastructure.persistence.projection;
 
-import java.util.UUID;
-
 public interface AdminPaymentReconciliationProjection {
 
-    UUID getPaymentId();
+    String getPaymentId();
 
     String getProvider();
 

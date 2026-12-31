@@ -357,6 +357,20 @@ public class GlobalRestExceptionHandler {
         );
     }
 
+    @ExceptionHandler(ShopEligibilityUnavailableException.class)
+    public ResponseEntity<ApiErrorResponse> handleShopEligibilityUnavailable(
+            ShopEligibilityUnavailableException exception, HttpServletRequest request) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "SHOP_ELIGIBILITY_UNAVAILABLE",
+                exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(SellerWalletRecoveryRequiredException.class)
+    public ResponseEntity<ApiErrorResponse> handleWalletRecoveryRequired(
+            SellerWalletRecoveryRequiredException exception, HttpServletRequest request) {
+        return error(HttpStatus.CONFLICT, "SELLER_WALLET_RECOVERY_REQUIRED",
+                exception.getMessage(), request);
+    }
+
     @ExceptionHandler(
             Exception.class
     )
