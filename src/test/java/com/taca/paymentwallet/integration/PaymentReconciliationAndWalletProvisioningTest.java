@@ -1,6 +1,9 @@
 package com.taca.paymentwallet.integration;
 
 import com.taca.paymentwallet.application.service.ProvisionSellerWalletService;
+import com.taca.paymentwallet.application.service.LazySellerWalletService;
+import com.taca.paymentwallet.application.port.out.ShopEligibilityPort;
+import com.taca.paymentwallet.application.exception.SellerWalletRecoveryRequiredException;
 import com.taca.paymentwallet.domain.valueobject.ShopId;
 import com.taca.paymentwallet.infrastructure.persistence.repository.AdminPaymentReconciliationJpaRepository;
 import org.junit.jupiter.api.Test;
@@ -9,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -16,6 +20,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.when;
 
 @SpringBootTest(properties = {
         "app.kafka.listeners.enabled=false",
@@ -42,6 +47,24 @@ class PaymentReconciliationAndWalletProvisioningTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired ProvisionSellerWalletService provisioning;
     @Autowired AdminPaymentReconciliationJpaRepository reconciliation;
+    @Autowired LazySellerWalletService lazyWallets;
+    @MockitoBean ShopEligibilityPort eligibility;
+
+    @Test
+    void lazilyCreatesOnlyEligibleWalletsAndBlocksHistoricalRecovery() {
+        ShopId shop = new ShopId(UUID.randomUUID());
+        assertFalse(lazyWallets.ensureIfEligible(shop));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM wallets WHERE shop_id = UUID_TO_BIN(?)", Integer.class, shop.value().toString()));
+        when(eligibility.isApprovedAndActive(shop)).thenReturn(true);
+        assertTrue(lazyWallets.ensureIfEligible(shop));
+        assertTrue(lazyWallets.ensureIfEligible(shop));
+        assertEquals(2, jdbc.queryForObject("""
+                SELECT COUNT(*) FROM ledger_accounts WHERE owner_type = 'SHOP' AND owner_id = UUID_TO_BIN(?)
+                """, Integer.class, shop.value().toString()));
+        jdbc.update("DELETE FROM wallets WHERE shop_id = UUID_TO_BIN(?)", shop.value().toString());
+        assertThrows(SellerWalletRecoveryRequiredException.class, () -> lazyWallets.ensureIfEligible(shop));
+    }
 
     @Test
     void createsWalletAndBothAccountsWithoutResettingExistingBalances() {

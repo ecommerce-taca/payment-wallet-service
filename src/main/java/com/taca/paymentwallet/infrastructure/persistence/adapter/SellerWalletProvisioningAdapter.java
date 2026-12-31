@@ -20,6 +20,16 @@ public class SellerWalletProvisioningAdapter implements SellerWalletProvisioning
     }
 
     @Override
+    public boolean hasFinancialHistoryOrAccounts(ShopId shopId) {
+        Integer count = jdbc.queryForObject("""
+                SELECT (EXISTS(SELECT 1 FROM payment_allocations WHERE shop_id = UUID_TO_BIN(?))
+                     OR EXISTS(SELECT 1 FROM ledger_accounts
+                         WHERE owner_type = 'SHOP' AND owner_id = UUID_TO_BIN(?))) AS has_history
+                """, Integer.class, shopId.value().toString(), shopId.value().toString());
+        return count != null && count != 0;
+    }
+
+    @Override
     public void ensureWalletAndAccounts(ShopId shopId) {
         Objects.requireNonNull(shopId);
         // Unique shop/currency and account code/currency keys serialize concurrent provisioning.

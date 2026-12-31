@@ -23,6 +23,12 @@ public class ApplicationConfiguration {
     }
 
     @Bean
+    LazySellerWalletService lazySellerWalletService(ShopEligibilityPort eligibility,
+            SellerWalletProvisioningPort provisioning, WalletRepositoryPort wallets, TransactionPort transactions) {
+        return new LazySellerWalletService(eligibility, provisioning, wallets, transactions);
+    }
+
+    @Bean
     AuthenticationGuard authenticationGuard() {
         return new AuthenticationGuard();
     }
@@ -110,6 +116,7 @@ public class ApplicationConfiguration {
     @Bean
     ProcessVnpayWebhookUseCase
     processVnpayWebhookUseCase(
+            LazySellerWalletService lazyWallets,
             PaymentRepositoryPort paymentRepository,
             PaymentAttemptRepositoryPort paymentAttemptRepository,
             PaymentProviderEventPort paymentProviderEventPort,
@@ -132,7 +139,7 @@ public class ApplicationConfiguration {
                 paymentAttemptRepository,
                 paymentProviderEventPort,
                 allocationRepository,
-                walletRepository,
+                new LazyCaptureWalletRepository(walletRepository, lazyWallets),
                 ledgerPostingRepository,
                 ledgerAccountLookupPort,
                 feePolicyPort,
@@ -149,6 +156,7 @@ public class ApplicationConfiguration {
 
     @Bean
     ProcessCodPaymentUseCase processCodPaymentUseCase(
+            LazySellerWalletService lazyWallets,
             PaymentRepositoryPort paymentRepository,
             PaymentAllocationRepositoryPort allocationRepository,
             WalletRepositoryPort walletRepository,
@@ -165,7 +173,7 @@ public class ApplicationConfiguration {
         return new ProcessCodPaymentService(
                 paymentRepository,
                 allocationRepository,
-                walletRepository,
+                new LazyCaptureWalletRepository(walletRepository, lazyWallets),
                 ledgerPostingRepository,
                 ledgerAccountLookupPort,
                 feePolicyPort,
@@ -329,9 +337,15 @@ public class ApplicationConfiguration {
 
     @Bean
     GetSellerWalletUseCase getSellerWalletUseCase(
-            SellerWalletReadPort sellerWalletReadPort
+            SellerWalletReadPort sellerWalletReadPort, LazySellerWalletService lazyWallets
     ) {
-        return new GetSellerWalletService(sellerWalletReadPort);
+        return new GetSellerWalletService((shopId, currency) -> {
+            var existing = sellerWalletReadPort.findByShopIdAndCurrency(shopId, currency);
+            if (existing.isPresent() || !"VND".equals(currency) || !lazyWallets.ensureIfEligible(shopId)) {
+                return existing;
+            }
+            return sellerWalletReadPort.findByShopIdAndCurrency(shopId, currency);
+        });
     }
 
     @Bean
