@@ -66,8 +66,7 @@ public class AdminPaymentReconciliationController {
                 result.paymentId(),
                 result.provider(),
                 result.localStatus(),
-                result.providerStatus()
-                        .toLowerCase(Locale.ROOT),
+                result.providerStatus() == null ? null : result.providerStatus().toLowerCase(Locale.ROOT),
                 result.amount(),
                 result.matched(),
                 result.checkedAt()

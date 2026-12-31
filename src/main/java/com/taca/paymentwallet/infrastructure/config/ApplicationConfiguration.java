@@ -17,6 +17,12 @@ import org.springframework.context.annotation.Configuration;
 public class ApplicationConfiguration {
 
     @Bean
+    ProvisionSellerWalletService provisionSellerWalletService(
+            SellerWalletProvisioningPort provisioning, TransactionPort transactions) {
+        return new ProvisionSellerWalletService(provisioning, transactions);
+    }
+
+    @Bean
     AuthenticationGuard authenticationGuard() {
         return new AuthenticationGuard();
     }

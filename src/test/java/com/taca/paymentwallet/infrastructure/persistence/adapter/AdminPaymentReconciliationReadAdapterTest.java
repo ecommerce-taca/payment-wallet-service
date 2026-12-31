@@ -157,8 +157,8 @@ class AdminPaymentReconciliationReadAdapterTest {
         return new AdminPaymentReconciliationProjection() {
 
             @Override
-            public UUID getPaymentId() {
-                return paymentId;
+            public String getPaymentId() {
+                return paymentId.toString();
             }
 
             @Override
