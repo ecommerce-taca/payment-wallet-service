@@ -51,10 +51,14 @@ public record CreatePaymentCommand(
             throw new IllegalArgumentException("currency must be VND");
         }
 
-        long totalOrderAmount =
-                orders.stream()
-                        .mapToLong(CreatePaymentOrderCommand::amount)
-                        .sum();
+        java.util.Set<UUID> seenOrderIds = new java.util.HashSet<>();
+        long totalOrderAmount = 0L;
+        for (CreatePaymentOrderCommand order : orders) {
+            if (!seenOrderIds.add(order.orderId())) {
+                throw new IllegalArgumentException("duplicate orderId in payment request: " + order.orderId());
+            }
+            totalOrderAmount = Math.addExact(totalOrderAmount, order.amount());
+        }
 
         if (totalOrderAmount != amount) {
             throw new IllegalArgumentException("total order amount must equal payment amount");

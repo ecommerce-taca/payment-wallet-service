@@ -24,8 +24,9 @@ public record CreatePaymentRequest(
         @Pattern(regexp = "VNPAY|COD")
         String method,
 
+        @NotNull
         @Positive
-        long amount,
+        Long amount,
 
         @NotBlank
         @Pattern(regexp = "VND")

@@ -3,6 +3,7 @@ package com.taca.paymentwallet.domain.refund;
 import com.taca.paymentwallet.domain.AggregateRoot;
 import com.taca.paymentwallet.domain.valueobject.IdempotencyKey;
 import com.taca.paymentwallet.domain.valueobject.Money;
+import com.taca.paymentwallet.domain.valueobject.OrderId;
 import com.taca.paymentwallet.domain.valueobject.PaymentId;
 import com.taca.paymentwallet.domain.valueobject.RefundId;
 
@@ -10,6 +11,7 @@ public class Refund extends AggregateRoot {
 
     private final RefundId id;
     private final PaymentId paymentId;
+    private final OrderId orderId;
     private final Money amount;
     private String failureCode;
     private final String reason;
@@ -19,6 +21,7 @@ public class Refund extends AggregateRoot {
     private Refund(
             RefundId id,
             PaymentId paymentId,
+            OrderId orderId,
             Money amount,
             String reason,
             IdempotencyKey idempotencyKey,
@@ -48,6 +51,7 @@ public class Refund extends AggregateRoot {
 
         this.id = id;
         this.paymentId = paymentId;
+        this.orderId = orderId;
         this.amount = amount;
         this.reason = reason;
         this.idempotencyKey = idempotencyKey;
@@ -61,9 +65,21 @@ public class Refund extends AggregateRoot {
             String reason,
             IdempotencyKey idempotencyKey
     ) {
+        return request(id, paymentId, null, amount, reason, idempotencyKey);
+    }
+
+    public static Refund request(
+            RefundId id,
+            PaymentId paymentId,
+            OrderId orderId,
+            Money amount,
+            String reason,
+            IdempotencyKey idempotencyKey
+    ) {
         Refund refund = new Refund(
                 id,
                 paymentId,
+                orderId,
                 amount,
                 reason,
                 idempotencyKey,
@@ -84,9 +100,23 @@ public class Refund extends AggregateRoot {
             RefundStatus status,
             String failureCode
     ) {
+        return rehydrate(id, paymentId, null, amount, reason, idempotencyKey, status, failureCode);
+    }
+
+    public static Refund rehydrate(
+            RefundId id,
+            PaymentId paymentId,
+            OrderId orderId,
+            Money amount,
+            String reason,
+            IdempotencyKey idempotencyKey,
+            RefundStatus status,
+            String failureCode
+    ) {
         Refund refund = new Refund(
                 id,
                 paymentId,
+                orderId,
                 amount,
                 reason,
                 idempotencyKey,
@@ -147,6 +177,10 @@ public class Refund extends AggregateRoot {
 
     public PaymentId paymentId() {
         return paymentId;
+    }
+
+    public OrderId orderId() {
+        return orderId;
     }
 
     public Money amount() {

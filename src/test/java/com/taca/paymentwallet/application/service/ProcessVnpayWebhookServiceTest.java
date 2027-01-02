@@ -314,7 +314,9 @@ class ProcessVnpayWebhookServiceTest {
         assertEquals(0, allocationRepository.savedAllocations.size());
         assertEquals(0, ledgerPostingRepository.savedPostings.size());
         assertEquals(0, outboxPort.events.size());
-        assertTrue(paymentProviderEventPort.applied);
+        org.junit.jupiter.api.Assertions.assertFalse(paymentProviderEventPort.applied);
+        assertTrue(paymentProviderEventPort.ignored);
+        assertEquals("POSSIBLE_DOUBLE_CHARGE", paymentProviderEventPort.ignoredFailureCode);
         assertEquals(0, paymentAttemptRepository.savedAttempts.size());
     }
 
@@ -1091,6 +1093,8 @@ class ProcessVnpayWebhookServiceTest {
 
         private final boolean insertResult;
         private boolean applied;
+        private boolean ignored;
+        private String ignoredFailureCode;
 
         private FakePaymentProviderEventPort(boolean insertResult) {
             this.insertResult = insertResult;
@@ -1104,6 +1108,12 @@ class ProcessVnpayWebhookServiceTest {
         @Override
         public void markApplied(String provider, String providerEventId) {
             this.applied = true;
+        }
+
+        @Override
+        public void markIgnored(String provider, String providerEventId, String failureCode) {
+            this.ignored = true;
+            this.ignoredFailureCode = failureCode;
         }
     }
 

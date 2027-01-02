@@ -120,6 +120,34 @@ public class Wallet {
         this.availableBalance = this.availableBalance.add(amount);
     }
 
+    public void debitPending(Money amount) {
+        if (status == WalletStatus.CLOSED) {
+            throw new IllegalStateException("closed wallet cannot be debited");
+        }
+        requirePositive(amount);
+
+        if (pendingBalance.isGreaterThanOrEqual(amount)) {
+            this.pendingBalance = this.pendingBalance.subtract(amount);
+            return;
+        }
+
+        throw new InsufficientWalletBalanceException(pendingBalance, amount);
+    }
+
+    public void debitAvailable(Money amount) {
+        if (status == WalletStatus.CLOSED) {
+            throw new IllegalStateException("closed wallet cannot be debited");
+        }
+        requirePositive(amount);
+
+        if (availableBalance.isGreaterThanOrEqual(amount)) {
+            this.availableBalance = this.availableBalance.subtract(amount);
+            return;
+        }
+
+        throw new InsufficientWalletBalanceException(availableBalance, amount);
+    }
+
     public void freeze() {
         if (status == WalletStatus.CLOSED) {
             throw new IllegalStateException("closed wallet cannot be frozen");

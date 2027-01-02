@@ -211,6 +211,22 @@ public class LedgerAccountLookupAdapter
         return result;
     }
 
+    @Override
+    public java.util.Set<PaymentAllocationId> settledAllocationIds(
+            List<PaymentAllocationId> paymentAllocationIds
+    ) {
+        if (paymentAllocationIds == null || paymentAllocationIds.isEmpty()) {
+            return java.util.Set.of();
+        }
+        java.util.Set<PaymentAllocationId> settled = new java.util.LinkedHashSet<>();
+        for (PaymentAllocationId allocationId : paymentAllocationIds) {
+            if (allocationId != null && settlementLineRepository.existsByPaymentAllocationId(allocationId.value())) {
+                settled.add(allocationId);
+            }
+        }
+        return settled;
+    }
+
     private LedgerAccountId systemAccount(
             LedgerAccountType accountType
     ) {

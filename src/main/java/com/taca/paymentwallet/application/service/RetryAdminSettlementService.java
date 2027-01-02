@@ -16,6 +16,7 @@ import com.taca.paymentwallet.domain.wallet.LedgerPosting;
 import com.taca.paymentwallet.domain.wallet.LedgerPostingFactory;
 import com.taca.paymentwallet.domain.wallet.Wallet;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -81,6 +82,7 @@ public class RetryAdminSettlementService implements RetryAdminSettlementUseCase 
 
         List<SettlementBatchItem> retryItems = batch.items().stream()
                 .filter(item -> item.status() == SettlementBatchItemStatus.PENDING)
+                .sorted(Comparator.comparing(item -> item.walletId().value().toString()))
                 .toList();
 
         Map<ShopId, LedgerAccountId> pendingAccounts =

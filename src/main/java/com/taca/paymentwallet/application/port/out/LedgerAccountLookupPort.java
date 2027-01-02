@@ -6,6 +6,7 @@ import com.taca.paymentwallet.domain.valueobject.ShopId;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public interface LedgerAccountLookupPort {
 
@@ -24,6 +25,12 @@ public interface LedgerAccountLookupPort {
     Map<PaymentAllocationId, LedgerAccountId> sellerRefundAccountsFor(
             List<PaymentAllocationId> paymentAllocationIds
     );
+
+    default Set<PaymentAllocationId> settledAllocationIds(
+            List<PaymentAllocationId> paymentAllocationIds
+    ) {
+        return Set.of();
+    }
 
     LedgerAccountId sellerAvailableAccount(ShopId shopId);
 

@@ -5,6 +5,7 @@ import com.taca.paymentwallet.application.port.out.RefundRepositoryPort;
 import com.taca.paymentwallet.domain.refund.Refund;
 import com.taca.paymentwallet.domain.refund.RefundStatus;
 import com.taca.paymentwallet.domain.valueobject.Money;
+import com.taca.paymentwallet.domain.valueobject.OrderId;
 import com.taca.paymentwallet.domain.valueobject.PaymentId;
 import com.taca.paymentwallet.domain.valueobject.RefundId;
 import com.taca.paymentwallet.infrastructure.persistence.entity.RefundJpaEntity;
@@ -93,6 +94,36 @@ public class RefundRepositoryAdapter
         return Money.vnd(
                 amount == null ? 0L : amount
         );
+    }
+
+    @Override
+    public Money sumPendingRefundAmountForOrder(
+            PaymentId paymentId,
+            OrderId orderId
+    ) {
+        Objects.requireNonNull(paymentId, "paymentId must not be null");
+        Objects.requireNonNull(orderId, "orderId must not be null");
+        Long amount = repository.sumAmountByPaymentIdAndOrderIdAndStatuses(
+                paymentId.value(),
+                orderId.value(),
+                PENDING_STATUSES
+        );
+        return Money.vnd(amount == null ? 0L : amount);
+    }
+
+    @Override
+    public Money sumSucceededRefundAmountForOrder(
+            PaymentId paymentId,
+            OrderId orderId
+    ) {
+        Objects.requireNonNull(paymentId, "paymentId must not be null");
+        Objects.requireNonNull(orderId, "orderId must not be null");
+        Long amount = repository.sumAmountByPaymentIdAndOrderIdAndStatuses(
+                paymentId.value(),
+                orderId.value(),
+                List.of(RefundStatus.SUCCESS.name())
+        );
+        return Money.vnd(amount == null ? 0L : amount);
     }
 
     @Override

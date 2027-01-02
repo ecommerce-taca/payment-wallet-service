@@ -21,7 +21,8 @@ class RefundRestMapper {
                 request.amount(),
                 "VND",
                 request.reason(),
-                idempotencyKey
+                idempotencyKey,
+                request.orderId()
         );
     }
 
@@ -33,6 +34,7 @@ class RefundRestMapper {
         return new RequestRefundData(
                 result.refundId(),
                 result.paymentId(),
+                result.orderId(),
                 result.amount(),
                 result.currency(),
                 result.status()

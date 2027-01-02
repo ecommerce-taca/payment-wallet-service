@@ -7,8 +7,18 @@ public record RequestRefundResult(
         UUID paymentId,
         long amount,
         String currency,
-        String status
+        String status,
+        UUID orderId
 ) {
+    public RequestRefundResult(
+            UUID refundId,
+            UUID paymentId,
+            long amount,
+            String currency,
+            String status
+    ) {
+        this(refundId, paymentId, amount, currency, status, null);
+    }
 
     public RequestRefundResult {
         if (refundId == null) {

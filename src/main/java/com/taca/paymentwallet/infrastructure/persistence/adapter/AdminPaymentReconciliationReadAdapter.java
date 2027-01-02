@@ -40,11 +40,16 @@ public class AdminPaymentReconciliationReadAdapter
             AdminPaymentReconciliationProjection projection,
             Instant checkedAt
     ) {
+        String provider = projection.getProvider();
+        String providerStatus = projection.getProviderStatus();
+        String resolvedProviderStatus = (providerStatus != null && !providerStatus.isBlank())
+                ? providerStatus
+                : ("COD".equalsIgnoreCase(provider) ? "NONE" : "MISSING");
         return new AdminPaymentReconciliationView(
                 UUID.fromString(projection.getPaymentId()),
-                projection.getProvider(),
+                provider,
                 projection.getLocalStatus(),
-                projection.getProviderStatus(),
+                resolvedProviderStatus,
                 projection.getAmount(),
                 matches(projection),
                 checkedAt
@@ -54,10 +59,26 @@ public class AdminPaymentReconciliationReadAdapter
     private boolean matches(
             AdminPaymentReconciliationProjection projection
     ) {
+        String provider = projection.getProvider();
         String localStatus = projection.getLocalStatus();
         String providerStatus = projection.getProviderStatus();
         boolean ledgerCaptured =
                 Boolean.TRUE.equals(projection.getLedgerCaptured());
+
+        if (providerStatus == null || providerStatus.isBlank()) {
+            if (!"COD".equalsIgnoreCase(provider)) {
+                return false;
+            }
+            if ("PENDING_COD".equals(localStatus) || "FAILED".equals(localStatus)) {
+                return !ledgerCaptured;
+            }
+            if ("SUCCESS".equals(localStatus)
+                    || "PARTIALLY_REFUNDED".equals(localStatus)
+                    || "REFUNDED".equals(localStatus)) {
+                return ledgerCaptured;
+            }
+            return false;
+        }
 
         if ("SUCCESS".equals(localStatus)) {
             return "SUCCESS".equals(providerStatus)

@@ -2,6 +2,7 @@ package com.taca.paymentwallet.application.service;
 
 import com.taca.paymentwallet.application.command.RequestRefundCommand;
 import com.taca.paymentwallet.application.exception.IdempotencyKeyReuseException;
+import com.taca.paymentwallet.application.exception.InvalidPaymentRequestException;
 import com.taca.paymentwallet.application.exception.PaymentNotFoundException;
 import com.taca.paymentwallet.application.exception.RequestAlreadyProcessingException;
 import com.taca.paymentwallet.application.idempotency.IdempotencyRecord;
@@ -17,9 +18,12 @@ import com.taca.paymentwallet.application.port.out.RequestRefundResultPayloadPor
 import com.taca.paymentwallet.application.port.out.TransactionPort;
 import com.taca.paymentwallet.application.result.RequestRefundResult;
 import com.taca.paymentwallet.domain.payment.Payment;
+import com.taca.paymentwallet.domain.payment.PaymentOrder;
 import com.taca.paymentwallet.domain.refund.Refund;
+import com.taca.paymentwallet.domain.refund.RefundLimitExceededException;
 import com.taca.paymentwallet.domain.valueobject.IdempotencyKey;
 import com.taca.paymentwallet.domain.valueobject.Money;
+import com.taca.paymentwallet.domain.valueobject.OrderId;
 import com.taca.paymentwallet.domain.valueobject.PaymentId;
 import com.taca.paymentwallet.domain.valueobject.RefundId;
 
@@ -135,11 +139,27 @@ public class RequestRefundService implements RequestRefundUseCase {
 
         payment.validateRefundRequest(refundAmount, pendingRefundAmount);
 
+        OrderId targetOrderId = command.orderId() == null ? null : new OrderId(command.orderId());
+        if (targetOrderId != null) {
+            PaymentOrder targetOrder = payment.orders().stream()
+                    .filter(order -> order.orderId().equals(targetOrderId))
+                    .findFirst()
+                    .orElseThrow(() -> new InvalidPaymentRequestException(
+                            "order_id " + targetOrderId.value() + " does not belong to payment " + paymentId.value()));
+            Money orderPending = refundRepository.sumPendingRefundAmountForOrder(paymentId, targetOrderId);
+            Money orderSucceeded = refundRepository.sumSucceededRefundAmountForOrder(paymentId, targetOrderId);
+            Money orderTotalAfter = orderSucceeded.add(orderPending).add(refundAmount);
+            if (orderTotalAfter.isGreaterThan(targetOrder.amount())) {
+                throw new RefundLimitExceededException(targetOrder.amount(), orderTotalAfter);
+            }
+        }
+
         RefundId refundId = idGeneratorPort.nextRefundId();
 
         Refund refund = Refund.request(
                 refundId,
                 paymentId,
+                targetOrderId,
                 refundAmount,
                 command.reason(),
                 new IdempotencyKey(command.idempotencyKey())
@@ -154,7 +174,8 @@ public class RequestRefundService implements RequestRefundUseCase {
                 payment.id().value(),
                 refund.amount().amount(),
                 refund.amount().currency(),
-                refund.status().name()
+                refund.status().name(),
+                refund.orderId() == null ? null : refund.orderId().value()
         );
     }
 }

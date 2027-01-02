@@ -124,6 +124,75 @@ public class PaymentProviderEventAdapter
         repository.save(entity);
     }
 
+    @Override
+    public void markIgnored(
+            String provider,
+            String providerEventId,
+            String failureCode
+    ) {
+        String normalizedProvider = normalizeProvider(provider);
+        String normalizedEventId = normalizeProviderEventId(providerEventId);
+
+        PaymentEventJpaEntity entity =
+                repository
+                        .findByProviderAndProviderEventId(
+                                normalizedProvider,
+                                normalizedEventId
+                        )
+                        .orElseThrow(
+                                () -> new PaymentProviderEventNotFoundException(
+                                        normalizedProvider,
+                                        normalizedEventId
+                                )
+                        );
+
+        if (PaymentProviderEventStatus.APPLIED.name().equals(entity.getStatus())) {
+            return;
+        }
+
+        entity.setStatus(PaymentProviderEventStatus.IGNORED.name());
+        entity.setFailureCode(failureCode);
+        repository.save(entity);
+    }
+
+    @Override
+    public void recordMismatchAudit(
+            PaymentProviderEvent event,
+            String failureCode
+    ) {
+        Objects.requireNonNull(event, "event must not be null");
+        int inserted = repository.insertIgnoreProviderEvent(
+                uuidGenerator.next(event.receivedAt()).toString(),
+                event.paymentId().value().toString(),
+                event.provider(),
+                event.providerEventId(),
+                event.providerTransactionRef(),
+                event.responseCode(),
+                event.transactionStatus(),
+                event.amount().amount() > 0 ? event.amount().amount() : 1L,
+                "VND".equalsIgnoreCase(event.amount().currency()) ? "VND" : "VND",
+                event.payloadHash(),
+                PersistenceTimeMapper.toLocalDateTime(event.receivedAt()),
+                PaymentProviderEventStatus.FAILED.name()
+        );
+        if (inserted == 1) {
+            repository.findByProviderAndProviderEventId(
+                    normalizeProvider(event.provider()),
+                    normalizeProviderEventId(event.providerEventId())
+            ).ifPresent(entity -> {
+                entity.setStatus(PaymentProviderEventStatus.FAILED.name());
+                entity.setFailureCode(failureCode);
+                if (event.amount().amount() <= 0) {
+                    entity.setAmount(null);
+                }
+                if (!"VND".equalsIgnoreCase(event.amount().currency())) {
+                    entity.setCurrency(null);
+                }
+                repository.save(entity);
+            });
+        }
+    }
+
     private String normalizeProvider(
             String provider
     ) {

@@ -13,6 +13,7 @@ import com.taca.paymentwallet.application.port.out.PaymentRepositoryPort;
 import com.taca.paymentwallet.application.port.out.RefundAllocationRepositoryPort;
 import com.taca.paymentwallet.application.port.out.RefundRepositoryPort;
 import com.taca.paymentwallet.application.port.out.TransactionPort;
+import com.taca.paymentwallet.application.port.out.WalletRepositoryPort;
 import com.taca.paymentwallet.application.refund.RefundResultProcessingAction;
 import com.taca.paymentwallet.application.refund.RefundResultStatus;
 import com.taca.paymentwallet.application.result.ProcessRefundResult;
@@ -29,6 +30,7 @@ import com.taca.paymentwallet.domain.refund.RefundStatus;
 import com.taca.paymentwallet.domain.valueobject.*;
 import com.taca.paymentwallet.domain.wallet.LedgerPosting;
 import com.taca.paymentwallet.domain.wallet.LedgerPostingFactory;
+import com.taca.paymentwallet.domain.wallet.Wallet;
 import com.taca.paymentwallet.support.FakeBusinessMetricsPort;
 import org.junit.jupiter.api.Test;
 
@@ -271,13 +273,36 @@ class ProcessRefundResultServiceTest {
             FakeLedgerPostingRepositoryPort ledgerPostingRepository,
             FakeOutboxPort outboxPort
     ) {
+        return newService(
+                refundRepository,
+                paymentRepository,
+                paymentAllocationRepository,
+                refundAllocationRepository,
+                ledgerPostingRepository,
+                new FakeWalletRepositoryPort(paymentAllocationRepository.allocations),
+                new FakeLedgerAccountLookupPort(),
+                outboxPort
+        );
+    }
+
+    private ProcessRefundResultService newService(
+            FakeRefundRepositoryPort refundRepository,
+            FakePaymentRepositoryPort paymentRepository,
+            FakePaymentAllocationRepositoryPort paymentAllocationRepository,
+            FakeRefundAllocationRepositoryPort refundAllocationRepository,
+            FakeLedgerPostingRepositoryPort ledgerPostingRepository,
+            FakeWalletRepositoryPort walletRepository,
+            FakeLedgerAccountLookupPort ledgerAccountLookupPort,
+            FakeOutboxPort outboxPort
+    ) {
         return new ProcessRefundResultService(
                 refundRepository,
                 paymentRepository,
                 paymentAllocationRepository,
                 refundAllocationRepository,
                 ledgerPostingRepository,
-                new FakeLedgerAccountLookupPort(),
+                ledgerAccountLookupPort,
+                walletRepository,
                 outboxPort,
                 new ImmediateTransactionPort(),
                 new FakeIdGeneratorPort(),
@@ -285,6 +310,54 @@ class ProcessRefundResultServiceTest {
                 new LedgerPostingFactory(),
                 new FakeBusinessMetricsPort()
         );
+    }
+
+    @Test
+    void shouldDebitPendingWalletPreSettlementAndAvailableWalletPostSettlement() {
+        PaymentId paymentId = new PaymentId(UUID.randomUUID());
+        PaymentAllocationId allocId = new PaymentAllocationId(UUID.randomUUID());
+        PaymentAllocation alloc = paymentAllocation(allocId, paymentId);
+        RefundId preRefundId = new RefundId(UUID.randomUUID());
+        long expectedSellerReversal = 46_000L; // 50% of 92,000 sellerNet (100k - 7k comm - 1k tax)
+
+        // Pre-settlement: debits pending balance
+        FakeWalletRepositoryPort preWallets = new FakeWalletRepositoryPort(List.of(alloc));
+        FakeLedgerAccountLookupPort preLookup = new FakeLedgerAccountLookupPort();
+        ProcessRefundResultService preService = newService(
+                new FakeRefundRepositoryPort(requestedRefund(preRefundId, paymentId, Money.vnd(50_000))),
+                new FakePaymentRepositoryPort(succeededPayment(paymentId)),
+                new FakePaymentAllocationRepositoryPort(List.of(alloc)),
+                new FakeRefundAllocationRepositoryPort(),
+                new FakeLedgerPostingRepositoryPort(),
+                preWallets,
+                preLookup,
+                new FakeOutboxPort()
+        );
+        preService.execute(successCommand(preRefundId.value(), 50_000));
+        Wallet preWallet = preWallets.wallets.get(alloc.walletId());
+        assertEquals(Money.vnd(alloc.sellerNetAmount().amount() - expectedSellerReversal), preWallet.pendingBalance());
+        assertEquals(Money.vnd(0), preWallet.availableBalance());
+
+        // Post-settlement: debits available balance
+        RefundId postRefundId = new RefundId(UUID.randomUUID());
+        FakeWalletRepositoryPort postWallets = new FakeWalletRepositoryPort(List.of(alloc));
+        Wallet settledWallet = postWallets.wallets.get(alloc.walletId());
+        settledWallet.releasePendingToAvailable(alloc.sellerNetAmount());
+        FakeLedgerAccountLookupPort postLookup = new FakeLedgerAccountLookupPort();
+        postLookup.settled.add(allocId);
+        ProcessRefundResultService postService = newService(
+                new FakeRefundRepositoryPort(requestedRefund(postRefundId, paymentId, Money.vnd(50_000))),
+                new FakePaymentRepositoryPort(succeededPayment(paymentId)),
+                new FakePaymentAllocationRepositoryPort(List.of(alloc)),
+                new FakeRefundAllocationRepositoryPort(),
+                new FakeLedgerPostingRepositoryPort(),
+                postWallets,
+                postLookup,
+                new FakeOutboxPort()
+        );
+        postService.execute(successCommand(postRefundId.value(), 50_000));
+        assertEquals(Money.vnd(0), settledWallet.pendingBalance());
+        assertEquals(Money.vnd(alloc.sellerNetAmount().amount() - expectedSellerReversal), settledWallet.availableBalance());
     }
 
     private Payment succeededPayment(PaymentId paymentId) {
@@ -483,6 +556,17 @@ class ProcessRefundResultServiceTest {
 
     private static final class FakeLedgerAccountLookupPort implements LedgerAccountLookupPort {
 
+        private final java.util.Set<PaymentAllocationId> settled = new java.util.LinkedHashSet<>();
+
+        @Override
+        public java.util.Set<PaymentAllocationId> settledAllocationIds(
+                List<PaymentAllocationId> paymentAllocationIds
+        ) {
+            return paymentAllocationIds.stream()
+                    .filter(settled::contains)
+                    .collect(Collectors.toSet());
+        }
+
         @Override
         public LedgerAccountId vnpayClearingAccount() {
             return new LedgerAccountId(UUID.randomUUID());
@@ -543,6 +627,48 @@ class ProcessRefundResultServiceTest {
                             paymentAllocationId -> paymentAllocationId,
                             paymentAllocationId -> new LedgerAccountId(UUID.randomUUID())
                     ));
+        }
+    }
+
+    private static final class FakeWalletRepositoryPort implements WalletRepositoryPort {
+        private final Map<WalletId, Wallet> wallets = new java.util.LinkedHashMap<>();
+
+        private FakeWalletRepositoryPort(List<PaymentAllocation> allocations) {
+            for (PaymentAllocation alloc : allocations) {
+                Wallet wallet = wallets.computeIfAbsent(
+                        alloc.walletId(),
+                        id -> Wallet.create(id, alloc.shopId())
+                );
+                wallet.creditPending(alloc.sellerNetAmount());
+            }
+        }
+
+        @Override
+        public Optional<Wallet> findById(WalletId walletId) {
+            return Optional.ofNullable(wallets.get(walletId));
+        }
+
+        @Override
+        public Optional<Wallet> findByShopIdAndCurrency(ShopId shopId, String currency) {
+            return wallets.values().stream()
+                    .filter(w -> w.shopId().equals(shopId) && w.currency().equals(currency))
+                    .findFirst();
+        }
+
+        @Override
+        public Optional<Wallet> findByShopIdAndCurrencyForUpdate(ShopId shopId, String currency) {
+            return findByShopIdAndCurrency(shopId, currency);
+        }
+
+        @Override
+        public Wallet save(Wallet wallet) {
+            wallets.put(wallet.id(), wallet);
+            return wallet;
+        }
+
+        @Override
+        public Optional<Wallet> findByIdForUpdate(WalletId walletId) {
+            return Optional.ofNullable(wallets.get(walletId));
         }
     }
 

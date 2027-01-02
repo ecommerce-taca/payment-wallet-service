@@ -6,8 +6,18 @@ public record RequestRefundCommand(
         long amount,
         String currency,
         String reason,
-        String idempotencyKey
+        String idempotencyKey,
+        UUID orderId
 ) {
+    public RequestRefundCommand(
+            UUID paymentId,
+            long amount,
+            String currency,
+            String reason,
+            String idempotencyKey
+    ) {
+        this(paymentId, amount, currency, reason, idempotencyKey, null);
+    }
 
     public RequestRefundCommand {
         if (paymentId == null) {

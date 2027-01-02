@@ -5,6 +5,10 @@ import com.taca.paymentwallet.domain.valueobject.PaymentId;
 
 public class PaymentAmountMismatchException extends ApplicationException {
 
+    private final PaymentId paymentId;
+    private final Money expected;
+    private final Money actual;
+
     public PaymentAmountMismatchException(
             PaymentId paymentId,
             Money expected,
@@ -20,5 +24,20 @@ public class PaymentAmountMismatchException extends ApplicationException {
                 + actual.amount()
                 + " "
                 + actual.currency());
+        this.paymentId = paymentId;
+        this.expected = expected;
+        this.actual = actual;
+    }
+
+    public PaymentId paymentId() {
+        return paymentId;
+    }
+
+    public Money expected() {
+        return expected;
+    }
+
+    public Money actual() {
+        return actual;
     }
 }

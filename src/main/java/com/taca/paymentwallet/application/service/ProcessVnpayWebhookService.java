@@ -21,13 +21,17 @@ import com.taca.paymentwallet.domain.wallet.Wallet;
 import com.taca.paymentwallet.domain.wallet.WalletAllocatedEvent;
 
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class ProcessVnpayWebhookService implements ProcessVnpayWebhookUseCase {
 
+    private static final Logger log = LoggerFactory.getLogger(ProcessVnpayWebhookService.class);
     private static final String PROVIDER = "VNPAY";
     private static final String VNPAY_SUCCESS_CODE = "00";
 
@@ -92,8 +96,13 @@ public class ProcessVnpayWebhookService implements ProcessVnpayWebhookUseCase {
 
         vnpayWebhookVerifierPort.verify(command);
 
-        ProcessVnpayWebhookResult result =
-                transactionPort.execute(() -> process(command));
+        ProcessVnpayWebhookResult result;
+        try {
+            result = transactionPort.execute(() -> process(command));
+        } catch (PaymentAmountMismatchException ex) {
+            recordMismatchAuditSafely(command, ex);
+            throw ex;
+        }
 
         businessMetrics.recordPayment(
                 "VNPAY",
@@ -175,10 +184,26 @@ public class ProcessVnpayWebhookService implements ProcessVnpayWebhookUseCase {
                         );
 
         if (isTerminal(payment)) {
-            paymentProviderEventPort.markApplied(
-                    PROVIDER,
-                    command.providerEventId()
-            );
+            if (isVnpaySuccess(command) && payment.status() != PaymentStatus.FAILED) {
+                log.error(
+                        "Possible double charge detected: paymentId={}, providerEventId={}, txnRef={}, amount={}, currency={}",
+                        payment.id().value(),
+                        command.providerEventId(),
+                        command.providerTransactionRef(),
+                        webhookAmount.amount(),
+                        webhookAmount.currency()
+                );
+                paymentProviderEventPort.markIgnored(
+                        PROVIDER,
+                        command.providerEventId(),
+                        "POSSIBLE_DOUBLE_CHARGE"
+                );
+            } else {
+                paymentProviderEventPort.markApplied(
+                        PROVIDER,
+                        command.providerEventId()
+                );
+            }
 
             return new ProcessVnpayWebhookResult(
                     payment.id().value(),
@@ -333,16 +358,15 @@ public class ProcessVnpayWebhookService implements ProcessVnpayWebhookUseCase {
     private Map<ShopId, Wallet> loadWalletsForUpdate(
             List<PaymentOrder> orders
     ) {
+        Map<ShopId, String> currencyByShop = new LinkedHashMap<>();
+        orders.stream()
+                .sorted(Comparator.comparing(order -> order.shopId().value().toString()))
+                .forEach(order -> currencyByShop.putIfAbsent(order.shopId(), order.amount().currency()));
+
         Map<ShopId, Wallet> result = new LinkedHashMap<>();
-
-        for (PaymentOrder order : orders) {
-            ShopId shopId = order.shopId();
-
-            if (result.containsKey(shopId)) {
-                continue;
-            }
-
-            String currency = order.amount().currency();
+        for (Map.Entry<ShopId, String> entry : currencyByShop.entrySet()) {
+            ShopId shopId = entry.getKey();
+            String currency = entry.getValue();
 
             Wallet wallet = walletRepository
                     .findByShopIdAndCurrencyForUpdate(
@@ -358,6 +382,35 @@ public class ProcessVnpayWebhookService implements ProcessVnpayWebhookUseCase {
         }
 
         return result;
+    }
+
+    private void recordMismatchAuditSafely(
+            ProcessVnpayWebhookCommand command,
+            PaymentAmountMismatchException ex
+    ) {
+        try {
+            transactionPort.executeInNewTransaction(() -> {
+                paymentProviderEventPort.recordMismatchAudit(
+                        new PaymentProviderEvent(
+                                PROVIDER,
+                                command.providerEventId(),
+                                command.providerTransactionRef(),
+                                ex.paymentId(),
+                                command.responseCode(),
+                                command.transactionStatus(),
+                                ex.actual(),
+                                command.payloadHash(),
+                                clockPort.now(),
+                                PaymentProviderEventStatus.FAILED
+                        ),
+                        "AMOUNT_MISMATCH"
+                );
+                return null;
+            });
+        } catch (RuntimeException auditEx) {
+            log.warn("Failed to persist amount mismatch audit eventId={} paymentId={}",
+                    command.providerEventId(), ex.paymentId().value());
+        }
     }
 
     private void creditSellerPendingWallets(

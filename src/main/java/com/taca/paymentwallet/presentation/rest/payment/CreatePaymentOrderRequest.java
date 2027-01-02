@@ -17,16 +17,18 @@ public record CreatePaymentOrderRequest(
         @NotNull
         UUID shopId,
 
+        @NotNull
         @Positive
-        long amount,
+        Long amount,
 
         @JsonProperty("shipping_fee")
+        @NotNull
         @PositiveOrZero
-        long shippingFee
+        Long shippingFee
 ) {
 
         @AssertTrue(message = "shipping_fee must be less than amount")
         public boolean isShippingFeeValid() {
-                return shippingFee >= 0 && shippingFee < amount;
+                return shippingFee != null && amount != null && shippingFee >= 0 && shippingFee < amount;
         }
 }

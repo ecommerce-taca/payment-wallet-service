@@ -57,17 +57,23 @@ public class LedgerPosting {
     }
 
     private void validateBalanced() {
-        long totalDebit = entries.stream()
-                .filter(entry -> entry.entryType() == LedgerEntryType.DEBIT)
-                .map(LedgerEntry::amount)
-                .mapToLong(Money::amount)
-                .sum();
-
-        long totalCredit = entries.stream()
-                .filter(entry -> entry.entryType() == LedgerEntryType.CREDIT)
-                .map(LedgerEntry::amount)
-                .mapToLong(Money::amount)
-                .sum();
+        String currency = entries.getFirst().amount().currency();
+        long totalDebit = 0L;
+        long totalCredit = 0L;
+        for (LedgerEntry entry : entries) {
+            Money money = entry.amount();
+            if (!currency.equals(money.currency())) {
+                throw new IllegalArgumentException(
+                        "ledger posting entries must share the same currency: expected "
+                                + currency + ", got " + money.currency()
+                );
+            }
+            if (entry.entryType() == LedgerEntryType.DEBIT) {
+                totalDebit = Math.addExact(totalDebit, money.amount());
+            } else {
+                totalCredit = Math.addExact(totalCredit, money.amount());
+            }
+        }
 
         if (totalDebit != totalCredit) {
             throw new UnbalancedLedgerPostingException(
