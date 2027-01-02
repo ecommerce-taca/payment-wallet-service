@@ -4,6 +4,7 @@ import com.taca.paymentwallet.domain.refund.Refund;
 import com.taca.paymentwallet.domain.refund.RefundStatus;
 import com.taca.paymentwallet.domain.valueobject.IdempotencyKey;
 import com.taca.paymentwallet.domain.valueobject.Money;
+import com.taca.paymentwallet.domain.valueobject.OrderId;
 import com.taca.paymentwallet.domain.valueobject.PaymentId;
 import com.taca.paymentwallet.domain.valueobject.RefundId;
 import com.taca.paymentwallet.infrastructure.persistence.entity.RefundJpaEntity;
@@ -24,6 +25,7 @@ public class RefundPersistenceMapper {
         return Refund.rehydrate(
                 new RefundId(entity.getId()),
                 new PaymentId(entity.getPaymentId()),
+                entity.getOrderId() == null ? null : new OrderId(entity.getOrderId()),
                 new Money(
                         entity.getAmount(),
                         entity.getCurrency()
@@ -93,6 +95,10 @@ public class RefundPersistenceMapper {
     ) {
         entity.setPaymentId(
                 refund.paymentId().value()
+        );
+
+        entity.setOrderId(
+                refund.orderId() == null ? null : refund.orderId().value()
         );
 
         entity.setAmount(

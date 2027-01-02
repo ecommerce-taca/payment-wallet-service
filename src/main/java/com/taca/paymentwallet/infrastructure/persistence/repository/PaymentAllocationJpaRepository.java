@@ -24,10 +24,34 @@ public interface PaymentAllocationJpaRepository extends JpaRepository<PaymentAll
                 pa.id as paymentAllocationId,
                 pa.shopId as shopId,
                 pa.walletId as walletId,
-                pa.grossAmount as grossAmount,
-                pa.commissionAmount as commissionAmount,
-                pa.taxAmount as taxAmount,
-                pa.sellerNetAmount as sellerNetAmount,
+                (pa.grossAmount - coalesce((
+                    select sum(ra.grossAmount)
+                    from RefundAllocationJpaEntity ra
+                    join RefundJpaEntity r on r.id = ra.refundId
+                    where ra.paymentAllocationId = pa.id
+                      and r.status = 'SUCCESS'
+                ), 0)) as grossAmount,
+                (pa.commissionAmount - coalesce((
+                    select sum(ra.commissionReversal)
+                    from RefundAllocationJpaEntity ra
+                    join RefundJpaEntity r on r.id = ra.refundId
+                    where ra.paymentAllocationId = pa.id
+                      and r.status = 'SUCCESS'
+                ), 0)) as commissionAmount,
+                (pa.taxAmount - coalesce((
+                    select sum(ra.taxReversal)
+                    from RefundAllocationJpaEntity ra
+                    join RefundJpaEntity r on r.id = ra.refundId
+                    where ra.paymentAllocationId = pa.id
+                      and r.status = 'SUCCESS'
+                ), 0)) as taxAmount,
+                (pa.sellerNetAmount - coalesce((
+                    select sum(ra.sellerReversal)
+                    from RefundAllocationJpaEntity ra
+                    join RefundJpaEntity r on r.id = ra.refundId
+                    where ra.paymentAllocationId = pa.id
+                      and r.status = 'SUCCESS'
+                ), 0)) as sellerNetAmount,
                 pa.currency as currency,
                 pa.createdAt as createdAt
             from PaymentAllocationJpaEntity pa
@@ -38,6 +62,13 @@ public interface PaymentAllocationJpaRepository extends JpaRepository<PaymentAll
                     from SettlementLineJpaEntity sl
                     where sl.paymentAllocationId = pa.id
               )
+              and (pa.grossAmount - coalesce((
+                    select sum(ra.grossAmount)
+                    from RefundAllocationJpaEntity ra
+                    join RefundJpaEntity r on r.id = ra.refundId
+                    where ra.paymentAllocationId = pa.id
+                      and r.status = 'SUCCESS'
+              ), 0)) > 0
             order by pa.createdAt asc, pa.id asc
             """)
     List<SettlementCandidateProjection>

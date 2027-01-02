@@ -7,12 +7,38 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
 public interface RefundAllocationJpaRepository extends JpaRepository<RefundAllocationJpaEntity, UUID> {
 
     List<RefundAllocationJpaEntity> findByRefundId(UUID refundId);
+
+    @Query("""
+            select
+                ra.paymentAllocationId as paymentAllocationId,
+                coalesce(sum(ra.grossAmount), 0) as grossAmount,
+                coalesce(sum(ra.commissionReversal), 0) as commissionReversal,
+                coalesce(sum(ra.taxReversal), 0) as taxReversal,
+                coalesce(sum(ra.sellerReversal), 0) as sellerReversal
+            from RefundAllocationJpaEntity ra
+            join RefundJpaEntity r on r.id = ra.refundId
+            where ra.paymentAllocationId in :paymentAllocationIds
+              and r.status = 'SUCCESS'
+            group by ra.paymentAllocationId
+            """)
+    List<RefundedAllocationSumProjection> findSucceededTotalsByPaymentAllocationIds(
+            @Param("paymentAllocationIds") Collection<UUID> paymentAllocationIds
+    );
+
+    interface RefundedAllocationSumProjection {
+        UUID getPaymentAllocationId();
+        Long getGrossAmount();
+        Long getCommissionReversal();
+        Long getTaxReversal();
+        Long getSellerReversal();
+    }
 
     @Query(
             value = """

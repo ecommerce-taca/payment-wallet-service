@@ -4,6 +4,7 @@ import com.taca.paymentwallet.application.command.ProcessRefundResultCommand;
 import com.taca.paymentwallet.application.exception.PaymentNotFoundException;
 import com.taca.paymentwallet.application.exception.RefundAmountMismatchException;
 import com.taca.paymentwallet.application.exception.RefundNotFoundException;
+import com.taca.paymentwallet.application.exception.WalletNotFoundException;
 import com.taca.paymentwallet.application.port.in.ProcessRefundResultUseCase;
 import com.taca.paymentwallet.application.port.out.*;
 import com.taca.paymentwallet.application.refund.RefundResultProcessingAction;
@@ -19,11 +20,19 @@ import com.taca.paymentwallet.domain.valueobject.Money;
 import com.taca.paymentwallet.domain.valueobject.PaymentAllocationId;
 import com.taca.paymentwallet.domain.valueobject.PaymentId;
 import com.taca.paymentwallet.domain.valueobject.RefundId;
+import com.taca.paymentwallet.domain.valueobject.WalletId;
 import com.taca.paymentwallet.domain.wallet.LedgerPosting;
 import com.taca.paymentwallet.domain.wallet.LedgerPostingFactory;
+import com.taca.paymentwallet.domain.wallet.Wallet;
 
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 public class ProcessRefundResultService implements ProcessRefundResultUseCase {
 
@@ -33,6 +42,7 @@ public class ProcessRefundResultService implements ProcessRefundResultUseCase {
     private final RefundAllocationRepositoryPort refundAllocationRepository;
     private final LedgerPostingRepositoryPort ledgerPostingRepository;
     private final LedgerAccountLookupPort ledgerAccountLookupPort;
+    private final WalletRepositoryPort walletRepository;
     private final OutboxPort outboxPort;
     private final TransactionPort transactionPort;
     private final com.taca.paymentwallet.application.port.out.IdGeneratorPort idGeneratorPort;
@@ -47,6 +57,7 @@ public class ProcessRefundResultService implements ProcessRefundResultUseCase {
             RefundAllocationRepositoryPort refundAllocationRepository,
             LedgerPostingRepositoryPort ledgerPostingRepository,
             LedgerAccountLookupPort ledgerAccountLookupPort,
+            WalletRepositoryPort walletRepository,
             OutboxPort outboxPort,
             TransactionPort transactionPort,
             com.taca.paymentwallet.application.port.out.IdGeneratorPort idGeneratorPort,
@@ -60,6 +71,7 @@ public class ProcessRefundResultService implements ProcessRefundResultUseCase {
         this.refundAllocationRepository = Objects.requireNonNull(refundAllocationRepository);
         this.ledgerPostingRepository = Objects.requireNonNull(ledgerPostingRepository);
         this.ledgerAccountLookupPort = Objects.requireNonNull(ledgerAccountLookupPort);
+        this.walletRepository = Objects.requireNonNull(walletRepository);
         this.outboxPort = Objects.requireNonNull(outboxPort);
         this.transactionPort = Objects.requireNonNull(transactionPort);
         this.idGeneratorPort = Objects.requireNonNull(idGeneratorPort);
@@ -115,12 +127,51 @@ public class ProcessRefundResultService implements ProcessRefundResultUseCase {
         List<PaymentAllocation> paymentAllocations =
                 paymentAllocationRepository.findByPaymentId(payment.id());
 
-        List<RefundAllocation> refundAllocations =
-                refundAllocationCalculator.allocate(refund.amount(), paymentAllocations);
+        List<PaymentAllocationId> existingAllocationIds = paymentAllocations.stream()
+                .map(PaymentAllocation::id)
+                .toList();
+
+        Map<PaymentAllocationId, RefundAllocation> alreadyRefunded =
+                refundAllocationRepository.findRefundedTotalsByPaymentAllocationIds(existingAllocationIds);
+
+        List<RefundAllocation> refundAllocations = refundAllocationCalculator.allocate(
+                refund.amount(),
+                paymentAllocations,
+                alreadyRefunded,
+                refund.orderId()
+        );
 
         List<PaymentAllocationId> allocationIds = refundAllocations.stream()
                 .map(RefundAllocation::paymentAllocationId)
                 .toList();
+
+        Map<PaymentAllocationId, PaymentAllocation> allocationById = paymentAllocations.stream()
+                .collect(Collectors.toMap(PaymentAllocation::id, a -> a, (a, b) -> a, LinkedHashMap::new));
+
+        Set<PaymentAllocationId> settledIds = ledgerAccountLookupPort.settledAllocationIds(allocationIds);
+
+        // Lock and debit seller wallets in deterministic WalletId order to prevent AB-BA deadlocks
+        Map<WalletId, WalletDebit> debitsByWallet = new TreeMap<>(Comparator.comparing(WalletId::value));
+        for (RefundAllocation refundAllocation : refundAllocations) {
+            if (!refundAllocation.sellerReversal().isPositive()) {
+                continue;
+            }
+            PaymentAllocation source = allocationById.get(refundAllocation.paymentAllocationId());
+            if (source == null) {
+                throw new IllegalStateException(
+                        "PaymentAllocation missing for refund allocation: "
+                                + refundAllocation.paymentAllocationId().value()
+                );
+            }
+            boolean settled = settledIds.contains(source.id());
+            debitsByWallet.compute(source.walletId(), (ignored, current) -> {
+                Money pending = current == null ? Money.vnd(0) : current.pending();
+                Money available = current == null ? Money.vnd(0) : current.available();
+                return settled
+                        ? new WalletDebit(pending, available.add(refundAllocation.sellerReversal()))
+                        : new WalletDebit(pending.add(refundAllocation.sellerReversal()), available);
+            });
+        }
 
         LedgerPosting posting = ledgerPostingFactory.createRefundSuccessPosting(
                 idGeneratorPort.nextLedgerPostingId(),
@@ -131,6 +182,18 @@ public class ProcessRefundResultService implements ProcessRefundResultUseCase {
                 ledgerAccountLookupPort.sellerRefundAccountsFor(allocationIds),
                 refundAllocations
         );
+
+        for (Map.Entry<WalletId, WalletDebit> entry : debitsByWallet.entrySet()) {
+            Wallet wallet = walletRepository.findByIdForUpdate(entry.getKey())
+                    .orElseThrow(() -> new WalletNotFoundException(entry.getKey()));
+            if (entry.getValue().pending().isPositive()) {
+                wallet.debitPending(entry.getValue().pending());
+            }
+            if (entry.getValue().available().isPositive()) {
+                wallet.debitAvailable(entry.getValue().available());
+            }
+            walletRepository.save(wallet);
+        }
 
         refund.markSucceeded();
         payment.markRefundSucceeded(refund.amount());
@@ -148,6 +211,9 @@ public class ProcessRefundResultService implements ProcessRefundResultUseCase {
 
         refund.clearDomainEvents();
         payment.clearDomainEvents();
+    }
+
+    private record WalletDebit(Money pending, Money available) {
     }
 
     private boolean isTerminal(Refund refund) {
