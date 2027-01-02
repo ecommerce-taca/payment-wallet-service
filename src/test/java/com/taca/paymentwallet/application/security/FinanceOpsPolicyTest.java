@@ -65,17 +65,18 @@ class FinanceOpsPolicyTest {
     }
 
     @Test
-    void shouldRejectSuperAdminWithoutFinanceOpsEvenWithStepUp() {
-        ActorContextHolder.set(actor(Set.of("SUPER_ADMIN")));
+    void shouldAllowSuperAdminWithoutFinanceOpsWithStepUp() {
+        ActorContext actor = actor(Set.of(SecurityRoles.SUPER_ADMIN));
+        ActorContextHolder.set(actor);
         MfaStepUpContextHolder.set(new MfaStepUpContext(true));
 
-        assertThatThrownBy(policy::requireFinanceOps).isInstanceOf(ForbiddenException.class);
-        assertThatThrownBy(policy::requireFinanceOpsWithStepUp).isInstanceOf(ForbiddenException.class);
+        assertThat(policy.requireFinanceOps()).isSameAs(actor);
+        assertThat(policy.requireFinanceOpsWithStepUp()).isSameAs(actor);
     }
 
     @Test
     void shouldRequireStepUpForSensitiveActionsEvenForSuperAdminWithFinanceOps() {
-        ActorContextHolder.set(actor(Set.of("SUPER_ADMIN", SecurityRoles.FINANCE_OPS)));
+        ActorContextHolder.set(actor(Set.of(SecurityRoles.SUPER_ADMIN)));
         assertThat(policy.requireFinanceOps()).isNotNull();
         assertThatThrownBy(policy::requireFinanceOpsWithStepUp).isInstanceOf(MfaRequiredException.class);
     }

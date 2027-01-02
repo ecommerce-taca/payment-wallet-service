@@ -37,7 +37,7 @@ public class PaymentVisibilityPolicy {
 
         ActorContext actor = authenticationGuard.requireActor();
 
-        if (actor.hasRole(SecurityRoles.FINANCE_OPS)) {
+        if (actor.hasFinanceOpsRole()) {
             return;
         }
 

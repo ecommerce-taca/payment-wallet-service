@@ -64,6 +64,12 @@ class InternalCallerPolicyTest {
     }
 
     @Test
+    void shouldAllowSuperAdminToRequestRefund() {
+        ActorContextHolder.set(actor(Set.of(SecurityRoles.SUPER_ADMIN)));
+        assertThatCode(policy::requireOrderCommerceOrFinanceOps).doesNotThrowAnyException();
+    }
+
+    @Test
     void shouldRejectNonFinanceActorFromRequestingRefund() {
         ActorContextHolder.set(actor(Set.of("SELLER")));
 
