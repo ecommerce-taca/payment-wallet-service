@@ -16,7 +16,7 @@ public final class FinanceOpsPolicy {
     }
 
     public ActorContext requireFinanceOps() {
-        return authorizationPolicy.requireRole(SecurityRoles.FINANCE_OPS);
+        return authorizationPolicy.requireFinanceOps();
     }
 
     public ActorContext requireFinanceOpsWithStepUp() {

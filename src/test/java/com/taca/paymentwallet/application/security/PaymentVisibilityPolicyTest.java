@@ -104,6 +104,12 @@ class PaymentVisibilityPolicyTest {
     }
 
     @Test
+    void shouldAllowSuperAdminToViewPayment() {
+        ActorContextHolder.set(actor(UUID.randomUUID(), Set.of(SecurityRoles.SUPER_ADMIN)));
+        assertDoesNotThrow(() -> newPolicy().requireCanView(payment(UUID.randomUUID())));
+    }
+
+    @Test
     void shouldRejectSellerOnGenericPaymentDetail() {
         ActorContextHolder.set(
                 actor(

@@ -36,6 +36,10 @@ public record ActorContext(
         );
     }
 
+    public boolean hasFinanceOpsRole() {
+        return hasRole(SecurityRoles.FINANCE_OPS) || hasRole(SecurityRoles.SUPER_ADMIN);
+    }
+
     public boolean hasPermission(String permission) {
         if (permission == null || permission.isBlank()) {
             return false;
