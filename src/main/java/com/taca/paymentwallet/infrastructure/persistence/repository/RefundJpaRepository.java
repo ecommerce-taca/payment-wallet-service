@@ -38,4 +38,17 @@ public interface RefundJpaRepository extends JpaRepository<RefundJpaEntity, UUID
             @Param("paymentId") UUID paymentId,
             @Param("statuses") Collection<String> statuses
     );
+
+    @Query("""
+            select coalesce(sum(r.amount), 0)
+            from RefundJpaEntity r
+            where r.paymentId = :paymentId
+              and r.orderId = :orderId
+              and r.status in :statuses
+            """)
+    Long sumAmountByPaymentIdAndOrderIdAndStatuses(
+            @Param("paymentId") UUID paymentId,
+            @Param("orderId") UUID orderId,
+            @Param("statuses") Collection<String> statuses
+    );
 }

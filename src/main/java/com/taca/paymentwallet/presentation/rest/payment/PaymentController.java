@@ -302,7 +302,9 @@ public class PaymentController {
         var refund = refundRepository.findById(new RefundId(refundId))
                 .orElseThrow(() -> new RefundNotFoundException(new RefundId(refundId)));
         return ResponseEntity.ok(new ApiResponse<>(new RequestRefundData(refund.id().value(),
-                refund.paymentId().value(), refund.amount().amount(), refund.amount().currency(),
+                refund.paymentId().value(),
+                refund.orderId() == null ? null : refund.orderId().value(),
+                refund.amount().amount(), refund.amount().currency(),
                 refund.status().name()), new ApiMeta(requestId.trim())));
     }
 
