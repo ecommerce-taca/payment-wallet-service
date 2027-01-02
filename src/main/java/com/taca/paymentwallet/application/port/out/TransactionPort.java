@@ -6,6 +6,10 @@ public interface TransactionPort {
 
     <T> T execute(Supplier<T> action);
 
+    default <T> T executeInNewTransaction(Supplier<T> action) {
+        return execute(action);
+    }
+
     default void execute(Runnable action) {
         execute(() -> {
             action.run();

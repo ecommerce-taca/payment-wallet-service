@@ -62,6 +62,13 @@ public interface PaymentAllocationJpaRepository extends JpaRepository<PaymentAll
                     from SettlementLineJpaEntity sl
                     where sl.paymentAllocationId = pa.id
               )
+              and not exists (
+                    select rHold.id
+                    from RefundJpaEntity rHold
+                    where rHold.paymentId = pa.paymentId
+                      and rHold.status in ('REQUESTED', 'PROCESSING')
+                      and (rHold.orderId is null or rHold.orderId = pa.orderId)
+              )
               and (pa.grossAmount - coalesce((
                     select sum(ra.grossAmount)
                     from RefundAllocationJpaEntity ra

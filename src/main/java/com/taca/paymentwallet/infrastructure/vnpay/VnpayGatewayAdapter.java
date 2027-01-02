@@ -242,9 +242,16 @@ public class VnpayGatewayAdapter
     private String toVnpayAmount(
             CreateVnpayPaymentUrlRequest request
     ) {
+        if (!"VND".equalsIgnoreCase(request.amount().currency())) {
+            throw new IllegalArgumentException("VNPAY currency must be VND");
+        }
+        long vndAmount = request.amount().amount();
+        if (vndAmount <= 0) {
+            throw new IllegalArgumentException("VNPAY amount must be positive");
+        }
         long amount =
                 Math.multiplyExact(
-                        request.amount().amount(),
+                        vndAmount,
                         100L
                 );
 

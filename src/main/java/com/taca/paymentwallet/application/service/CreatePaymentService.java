@@ -148,6 +148,13 @@ public class CreatePaymentService implements CreatePaymentUseCase {
             String requestHash
     ) {
         PaymentMethod method = parsePaymentMethod(command.method());
+        for (CreatePaymentOrderCommand order : command.orders()) {
+            if (paymentRepository.findByOrderId(new OrderId(order.orderId())).isPresent()) {
+                throw new IllegalArgumentException(
+                        "orderId already belongs to an existing payment: " + order.orderId()
+                );
+            }
+        }
         PaymentId paymentId = idGeneratorPort.nextPaymentId();
 
         Instant expiresAt =

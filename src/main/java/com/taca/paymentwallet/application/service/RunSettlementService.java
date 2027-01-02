@@ -26,6 +26,7 @@ import com.taca.paymentwallet.domain.wallet.Wallet;
 import com.taca.paymentwallet.application.exception.WalletNotFoundException;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -102,7 +103,10 @@ public class RunSettlementService implements RunSettlementUseCase {
                                 .toList()
                 );
 
-        for (SettlementBatchItem item : batch.items()) {
+        List<SettlementBatchItem> sortedItems = batch.items().stream()
+                .sorted(Comparator.comparing(item -> item.walletId().value().toString()))
+                .toList();
+        for (SettlementBatchItem item : sortedItems) {
             releaseItem(item, sellerPendingAccounts);
         }
 

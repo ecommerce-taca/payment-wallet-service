@@ -147,7 +147,42 @@ class AdminPaymentReconciliationReadAdapterTest {
         assertTrue(adapter.findAll().get(0).matched());
     }
 
+    @Test
+    void shouldReconcileCodWithoutAttemptAndFlagMissingVnpayAttempt() {
+        AdminPaymentReconciliationJpaRepository repository = mock(AdminPaymentReconciliationJpaRepository.class);
+        ClockPort clockPort = mock(ClockPort.class);
+        Instant checkedAt = Instant.parse("2026-10-21T12:00:00Z");
+        when(clockPort.now()).thenReturn(checkedAt);
+
+        when(repository.findAllForReconciliation()).thenReturn(List.of(
+                projection("COD", "PENDING_COD", null, false),
+                projection("COD", "SUCCESS", null, true),
+                projection("COD", "SUCCESS", null, false),
+                projection("VNPAY", "PENDING", null, false)
+        ));
+
+        AdminPaymentReconciliationReadAdapter adapter = new AdminPaymentReconciliationReadAdapter(repository, clockPort);
+        List<AdminPaymentReconciliationView> result = adapter.findAll();
+
+        assertEquals(4, result.size());
+        assertEquals("NONE", result.get(0).providerStatus());
+        assertTrue(result.get(0).matched());
+        assertTrue(result.get(1).matched());
+        assertFalse(result.get(2).matched());
+        assertEquals("MISSING", result.get(3).providerStatus());
+        assertFalse(result.get(3).matched());
+    }
+
     private AdminPaymentReconciliationProjection projection(
+            String localStatus,
+            String providerStatus,
+            boolean ledgerCaptured
+    ) {
+        return projection("VNPAY", localStatus, providerStatus, ledgerCaptured);
+    }
+
+    private AdminPaymentReconciliationProjection projection(
+            String provider,
             String localStatus,
             String providerStatus,
             boolean ledgerCaptured
@@ -163,7 +198,7 @@ class AdminPaymentReconciliationReadAdapterTest {
 
             @Override
             public String getProvider() {
-                return "VNPAY";
+                return provider;
             }
 
             @Override

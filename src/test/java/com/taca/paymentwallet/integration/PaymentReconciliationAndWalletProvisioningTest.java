@@ -101,4 +101,40 @@ class PaymentReconciliationAndWalletProvisioningTest {
         assertEquals("PENDING", row.getProviderStatus());
         assertEquals(10000L, row.getAmount());
     }
+
+    @Test
+    void reconciliationIncludesCodWithoutAttemptAndDoesNotDuplicateMultiAttemptVnpay() {
+        UUID codPayment = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO payments (id, checkout_group_id, buyer_user_id, method, amount, currency, status)
+                VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), UUID_TO_BIN(?), 'COD', 55000, 'VND', 'PENDING_COD')
+                """, codPayment.toString(), UUID.randomUUID().toString(), UUID.randomUUID().toString());
+
+        UUID vnpayPayment = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO payments (id, checkout_group_id, buyer_user_id, method, amount, currency, status)
+                VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), UUID_TO_BIN(?), 'VNPAY', 77000, 'VND', 'PENDING')
+                """, vnpayPayment.toString(), UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        jdbc.update("""
+                INSERT INTO payment_attempts
+                (id, payment_id, provider, provider_transaction_ref, status, request_hash, created_at)
+                VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), 'VNPAY', ?, 'FAILED', ?, '2026-10-01 00:00:00')
+                """, UUID.randomUUID().toString(), vnpayPayment.toString(), vnpayPayment + "-1", "b".repeat(64));
+        jdbc.update("""
+                INSERT INTO payment_attempts
+                (id, payment_id, provider, provider_transaction_ref, status, request_hash, created_at)
+                VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), 'VNPAY', ?, 'PENDING', ?, '2026-10-01 00:01:00')
+                """, UUID.randomUUID().toString(), vnpayPayment.toString(), vnpayPayment + "-2", "c".repeat(64));
+
+        var all = reconciliation.findAllForReconciliation();
+        var codRows = all.stream().filter(r -> codPayment.toString().equals(r.getPaymentId())).toList();
+        assertEquals(1, codRows.size());
+        assertEquals("COD", codRows.getFirst().getProvider());
+        assertNull(codRows.getFirst().getProviderStatus());
+        assertEquals(55000L, codRows.getFirst().getAmount());
+
+        var vnpayRows = all.stream().filter(r -> vnpayPayment.toString().equals(r.getPaymentId())).toList();
+        assertEquals(1, vnpayRows.size());
+        assertEquals("PENDING", vnpayRows.getFirst().getProviderStatus());
+    }
 }

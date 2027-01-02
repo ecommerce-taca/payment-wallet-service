@@ -135,13 +135,21 @@ public class PaymentController {
                 return ResponseEntity.ok(Map.of("RspCode", "04", "Message", "Invalid Amount"));
             }
             amount = minorAmount / 100L;
-        } catch (NumberFormatException ex) {
+            if (amount <= 0) {
+                return ResponseEntity.ok(Map.of("RspCode", "04", "Message", "Invalid Amount"));
+            }
+        } catch (NumberFormatException | ArithmeticException ex) {
             return ResponseEntity.ok(Map.of("RspCode", "04", "Message", "Invalid Amount"));
         }
 
         String currency = params.get("vnp_CurrCode");
         if (currency == null || currency.isBlank()) {
             currency = "VND";
+        } else {
+            currency = currency.trim().toUpperCase();
+            if (!"VND".equals(currency)) {
+                return ResponseEntity.ok(Map.of("RspCode", "99", "Message", "Invalid Request"));
+            }
         }
 
         String transactionNo = params.get("vnp_TransactionNo");

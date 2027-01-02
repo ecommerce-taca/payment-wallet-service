@@ -15,7 +15,7 @@ public interface AdminPaymentReconciliationJpaRepository
             value = """
                 SELECT
                     BIN_TO_UUID(p.id) AS paymentId,
-                    pa.provider AS provider,
+                    COALESCE(pa.provider, p.method) AS provider,
                     p.status AS localStatus,
                     pa.status AS providerStatus,
                     p.amount AS amount,
@@ -31,7 +31,7 @@ public interface AdminPaymentReconciliationJpaRepository
                         ELSE FALSE
                     END AS ledgerCaptured
                 FROM payments p
-                JOIN payment_attempts pa
+                LEFT JOIN payment_attempts pa
                   ON pa.id = (
                       SELECT pa2.id
                       FROM payment_attempts pa2

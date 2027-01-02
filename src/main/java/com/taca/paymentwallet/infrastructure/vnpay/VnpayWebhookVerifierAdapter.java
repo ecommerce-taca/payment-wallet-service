@@ -86,6 +86,22 @@ public class VnpayWebhookVerifierAdapter
         )) {
             throw new InvalidVnpaySignatureException();
         }
+
+        String tmnCode = payload.get("vnp_TmnCode");
+        if (tmnCode == null || tmnCode.isBlank()
+                || !constantTimeEqualsExactCase(properties.tmnCode().trim(), tmnCode.trim())) {
+            throw new IllegalArgumentException("Invalid VNPAY merchant terminal code");
+        }
+    }
+
+    private boolean constantTimeEqualsExactCase(
+            String expected,
+            String actual
+    ) {
+        return MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8),
+                actual.getBytes(StandardCharsets.UTF_8)
+        );
     }
 
     private boolean constantTimeEquals(

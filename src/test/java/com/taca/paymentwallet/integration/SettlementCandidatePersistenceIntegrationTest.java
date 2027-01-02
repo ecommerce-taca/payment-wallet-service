@@ -265,6 +265,91 @@ class SettlementCandidatePersistenceIntegrationTest {
         );
     }
 
+    @Test
+    void shouldHoldPendingRefundsAndAllowFailedOrSucceededRemainder() {
+        UUID heldOrderPay = UUID.randomUUID();
+        UUID heldOrderId = UUID.randomUUID();
+        UUID heldOrderAlloc = UUID.randomUUID();
+        UUID siblingOrderAlloc = UUID.randomUUID();
+        insertPayment(heldOrderPay, Instant.parse("2026-09-01T09:00:00Z"));
+        insertAllocationWithOrder(heldOrderAlloc, heldOrderPay, heldOrderId, Instant.parse("2026-09-01T09:05:00Z"));
+        insertAllocationWithOrder(siblingOrderAlloc, heldOrderPay, UUID.randomUUID(), Instant.parse("2026-09-01T09:06:00Z"));
+        insertRefund(heldOrderPay, heldOrderId, "REQUESTED", 100_000);
+
+        UUID heldPayLevel = UUID.randomUUID();
+        UUID heldPayAlloc = UUID.randomUUID();
+        insertPayment(heldPayLevel, Instant.parse("2026-09-01T09:10:00Z"));
+        insertAllocationWithOrder(heldPayAlloc, heldPayLevel, UUID.randomUUID(), Instant.parse("2026-09-01T09:15:00Z"));
+        insertRefund(heldPayLevel, null, "PROCESSING", 50_000);
+
+        UUID failedRefPay = UUID.randomUUID();
+        UUID failedRefAlloc = UUID.randomUUID();
+        insertPayment(failedRefPay, Instant.parse("2026-09-01T09:20:00Z"));
+        insertAllocationWithOrder(failedRefAlloc, failedRefPay, UUID.randomUUID(), Instant.parse("2026-09-01T09:25:00Z"));
+        insertRefund(failedRefPay, null, "FAILED", 100_000);
+
+        UUID partialSuccessPay = UUID.randomUUID();
+        UUID partialSuccessAlloc = UUID.randomUUID();
+        insertPayment(partialSuccessPay, Instant.parse("2026-09-01T09:30:00Z"));
+        insertAllocationWithOrder(partialSuccessAlloc, partialSuccessPay, UUID.randomUUID(), Instant.parse("2026-09-01T09:35:00Z"));
+        UUID okRefundId = insertRefund(partialSuccessPay, null, "SUCCESS", 40_000);
+        jdbcTemplate.update("""
+                INSERT INTO refund_allocations
+                (id, refund_id, payment_allocation_id, gross_amount, commission_reversal, tax_reversal, seller_reversal, created_at)
+                VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), UUID_TO_BIN(?), 40000, 2800, 1200, 36000, ?)
+                """, UUID.randomUUID().toString(), okRefundId.toString(), partialSuccessAlloc.toString(),
+                PersistenceTimeMapper.toLocalDateTime(Instant.parse("2026-09-01T09:40:00Z")));
+
+        SettlementCandidatePersistenceAdapter adapter =
+                new SettlementCandidatePersistenceAdapter(paymentAllocationJpaRepository);
+        List<UnsettledSettlementCandidate> candidates =
+                adapter.findUnsettledCandidates(PERIOD_START, PERIOD_END);
+
+        List<UUID> returnedIds = candidates.stream().map(c -> c.paymentAllocationId().value()).toList();
+        assertThat(returnedIds).contains(siblingOrderAlloc, failedRefAlloc, partialSuccessAlloc);
+        assertThat(returnedIds).doesNotContain(heldOrderAlloc, heldPayAlloc);
+
+        UnsettledSettlementCandidate partial = candidates.stream()
+                .filter(c -> c.paymentAllocationId().value().equals(partialSuccessAlloc))
+                .findFirst().orElseThrow();
+        assertThat(partial.grossAmount()).isEqualTo(Money.vnd(60_000));
+        assertThat(partial.sellerNetAmount()).isEqualTo(Money.vnd(54_000));
+    }
+
+    private void insertAllocationWithOrder(UUID allocationId, UUID paymentId, UUID orderId, Instant createdAt) {
+        jdbcTemplate.update("""
+                INSERT INTO payment_allocations (
+                    id, payment_id, order_id, shop_id, wallet_id,
+                    gross_amount, commission_amount, tax_amount, seller_net_amount,
+                    currency, fee_config_id, tax_config_id, created_at
+                )
+                VALUES (
+                    UUID_TO_BIN(?), UUID_TO_BIN(?), UUID_TO_BIN(?), UUID_TO_BIN(?), UUID_TO_BIN(?),
+                    100000, 7000, 3000, 90000, 'VND', UUID_TO_BIN(?), UUID_TO_BIN(?), ?
+                )
+                """, allocationId.toString(), paymentId.toString(), orderId.toString(),
+                SHOP_ID.toString(), WALLET_ID.toString(), FEE_CONFIG_ID.toString(), TAX_CONFIG_ID.toString(),
+                PersistenceTimeMapper.toLocalDateTime(createdAt));
+    }
+
+    private UUID insertRefund(UUID paymentId, UUID orderId, String status, long amount) {
+        UUID refundId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO refunds (
+                    id, payment_id, order_id, amount, currency, reason, status,
+                    idempotency_key, version, created_at, updated_at
+                )
+                VALUES (
+                    UUID_TO_BIN(?), UUID_TO_BIN(?),
+                    """ + (orderId == null ? "NULL" : "UUID_TO_BIN(?)") + """
+                    , ?, 'VND', 'Test refund', ?, ?, 0, NOW(6), NOW(6)
+                )
+                """, orderId == null
+                ? new Object[] { refundId.toString(), paymentId.toString(), amount, status, "ref-" + refundId }
+                : new Object[] { refundId.toString(), paymentId.toString(), orderId.toString(), amount, status, "ref-" + refundId });
+        return refundId;
+    }
+
     private void insertPayment(
             UUID paymentId,
             Instant createdAt

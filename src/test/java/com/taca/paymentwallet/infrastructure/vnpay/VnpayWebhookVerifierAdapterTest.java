@@ -160,6 +160,36 @@ class VnpayWebhookVerifierAdapterTest {
         ).doesNotThrowAnyException();
     }
 
+    @Test
+    void shouldRejectWrongOrMissingTmnCodeEvenWithValidSignature() {
+        VnpayWebhookVerifierAdapter verifier = createVerifier();
+
+        for (String badTmn : new String[] { "WRONGCODE", "", null }) {
+            Map<String, String> payload = new LinkedHashMap<>(validPayloadWithoutSignature());
+            if (badTmn == null) {
+                payload.remove("vnp_TmnCode");
+            } else {
+                payload.put("vnp_TmnCode", badTmn);
+            }
+            payload.put("vnp_SecureHash", validSignature(payload));
+
+            ProcessVnpayWebhookCommand command = new ProcessVnpayWebhookCommand(
+                    "vnpay-event-tmn",
+                    "vnpay-txn-001",
+                    "00",
+                    "00",
+                    100_000,
+                    "VND",
+                    "payload-hash",
+                    payload
+            );
+
+            assertThatThrownBy(() -> verifier.verify(command))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("merchant terminal code");
+        }
+    }
+
     private VnpayWebhookVerifierAdapter createVerifier() {
         VnpayProperties properties =
                 new VnpayProperties(
